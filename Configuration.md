@@ -12,8 +12,8 @@ Environment variables are read once at server startup and cannot be changed at r
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
-| `MASTER_KEY` | string | — | Master encryption key for provider API keys. Used as input to Argon2id key derivation before AES-256-GCM encryption. **Must be strong and kept secret.** Rotating this key invalidates ALL encrypted provider API keys — they must be re-encrypted after rotation. Generate with `openssl rand -base64 32`. |
-| `POSTGRES_PASSWORD` | string | — | PostgreSQL password. Required if `DATABASE_URL` is not set. Used to construct the connection string from `POSTGRES_USER`, `POSTGRES_HOST`, and `POSTGRES_DB`. Generate with `openssl rand -hex 16`. |
+| `MASTER_KEY` | string | - | Master encryption key for provider API keys. Used as input to Argon2id key derivation before AES-256-GCM encryption. **Must be strong and kept secret.** Rotating this key invalidates ALL encrypted provider API keys - they must be re-encrypted after rotation. Generate with `openssl rand -base64 32`. |
+| `POSTGRES_PASSWORD` | string | - | PostgreSQL password. Required if `DATABASE_URL` is not set. Used to construct the connection string from `POSTGRES_USER`, `POSTGRES_HOST`, and `POSTGRES_DB`. Generate with `openssl rand -hex 16`. |
 
 > **Note:** `DATABASE_URL` takes precedence over the `POSTGRES_*` components. If `DATABASE_URL` is set, the other PostgreSQL variables are ignored.
 
@@ -26,7 +26,7 @@ Environment variables are read once at server startup and cannot be changed at r
 | `POSTGRES_HOST` | string | `db` | PostgreSQL host (used if `DATABASE_URL` not set). In Docker Compose, this is the `db` service name; use `localhost` for local dev. |
 | `POSTGRES_DB` | string | `modelhotel` | PostgreSQL database name (used if `DATABASE_URL` not set). |
 | `PORT` | string | `:8080` | Server listen address inside the container. E.g. `:8080` |
-| `HOST_PORT` | string | `8081` | Docker Compose deployment only. Port exposed on the host machine. Maps to container port 8080. Not read by the Go application — used exclusively by `docker-compose.yml` for port mapping. |
+| `HOST_PORT` | string | `8081` | Docker Compose deployment only. Port exposed on the host machine. Maps to container port 8080. Not read by the Go application - used exclusively by `docker-compose.yml` for port mapping. |
 | `DATA_DIR` | string | `./data` | Directory for persistent data (admin token file, etc.). In Docker, mounted to `/data`. |
 | `ADMIN_TOKEN` | string | (auto-generated) | Fixed admin token for API authentication. Auto-generated on first run if empty, displayed once in logs, then stored as SHA-256 hash in `<DATA_DIR>/admin-token`. Regenerate by deleting that file and restarting. Generate with `openssl rand -hex 16`. |
 | `ALLOW_HTTP_PROVIDERS` | bool | `false` | Allow HTTP (non-HTTPS) provider base URLs. Useful for local Ollama instances or testing with mock servers. |
@@ -65,17 +65,17 @@ These correspond to the providers detected by `DetectProviderType` in `internal/
 
 - `MASTER_KEY` is **never used directly** as an AES key. It is fed through Argon2id key derivation (per-provider random salt in v2) to produce the 256-bit AES key. See [Security](Security) for details.
 - `ADMIN_TOKEN` is stored as a SHA-256 hash. Legacy plaintext tokens are automatically migrated to hashed format on first validation.
-- `RATE_LIMIT_ENABLED` is a **hard kill-switch** — when `false`, the rate-limiting middleware is always mounted but becomes a complete pass-through (no buckets, no headers, no 429s). The DB setting `rate_limit_enabled` has no effect when the env var is `false`.
+- `RATE_LIMIT_ENABLED` is a **hard kill-switch** - when `false`, the rate-limiting middleware is always mounted but becomes a complete pass-through (no buckets, no headers, no 429s). The DB setting `rate_limit_enabled` has no effect when the env var is `false`.
 - `ALLOWED_PROVIDER_HOSTS` is primarily for permitting non-standard hosts (loopback addresses for Ollama, custom provider endpoints). Built-in provider hosts never need to be listed here.
 - `TRUSTED_PROXIES` is only needed when running behind a reverse proxy (e.g. nginx, Cloudflare). It controls which IPs are trusted to send `X-Forwarded-For` headers for accurate client IP logging and rate limiting.
 - `DATABASE_MAX_CONNS` and `DATABASE_MIN_CONNS` are clamped to the range 1–1000. `DATABASE_MIN_CONNS` cannot exceed `DATABASE_MAX_CONNS`.
-- `CORS_ORIGINS` explicitly rejects `*` wildcard — it is incompatible with `credentials=true` (CORS spec forbids it) and would silently break auth.
+- `CORS_ORIGINS` explicitly rejects `*` wildcard - it is incompatible with `credentials=true` (CORS spec forbids it) and would silently break auth.
 
 ---
 
 ## Database Settings
 
-These settings are stored in the `settings` table and can be changed at runtime via the **Settings** UI or the `PUT /api/settings` endpoint — no restart required. Changes take effect immediately (within 30 seconds of cache TTL at most, or instantly via the subscription notification system).
+These settings are stored in the `settings` table and can be changed at runtime via the **Settings** UI or the `PUT /api/settings` endpoint - no restart required. Changes take effect immediately (within 30 seconds of cache TTL at most, or instantly via the subscription notification system).
 
 ### API Endpoints
 
@@ -90,7 +90,7 @@ These settings are stored in the `settings` table and can be changed at runtime 
 |---------|------|---------|-------------|---------------------|
 | `discovery_interval` | duration string | `6h` | Model auto-discovery interval. Set to `0` to disable periodic discovery entirely. | `30m`, `1h`, `6h`, `24h`, `0` |
 | `discovery_on_startup` | bool string | `true` | Whether to run model discovery automatically on server startup. Skipped if last discovery was within 5 minutes. | `true`, `false` |
-| `discovery_on_provider_create` | bool string | `true` | Whether to trigger model discovery when a new provider is created via the API. **Note:** This setting is checked client-side — the frontend reads it and decides whether to trigger discovery after provider creation; it is not enforced server-side. | `true`, `false` |
+| `discovery_on_provider_create` | bool string | `true` | Whether to trigger model discovery when a new provider is created via the API. **Note:** This setting is checked client-side - the frontend reads it and decides whether to trigger discovery after provider creation; it is not enforced server-side. | `true`, `false` |
 | `log_retention` | duration string | (empty) | How long to keep request logs. Empty or unrecognised values = keep forever. Cleanup runs hourly. | `1h`, `1d`/`24h`, `1w`/`168h`, `1m`/`720h`, (empty) |
 | `stale_request_timeout` | duration string | `30m` | Timeout for marking in-progress request logs as failed. Rows stuck in `pending` or `streaming` state longer than this are marked `failed`. | `30m`, `1h`, etc. |
 | `request_timeout` | duration string | `1m` | Per-request timeout duration. Base timeout for non-streaming requests. Streaming requests use 10x this value. | `30s`, `1m`, `5m`, `10m` |
@@ -98,7 +98,7 @@ These settings are stored in the `settings` table and can be changed at runtime 
 | `circuit_breaker_enabled` | bool string | `true` | Enable per-provider circuit breaker for `hotel/` failover routes. When open, the provider is skipped during failover selection. | `true`, `false` |
 | `circuit_breaker_threshold` | int | `5` | Consecutive failures before a provider's circuit opens. | 1–100 |
 | `circuit_breaker_cooldown` | duration string | `60s` | Duration an open circuit stays open before transitioning to half-open. | `30s`, `60s`, `120s`, etc. |
-| `rate_limit_enabled` | bool string | `true` | Runtime toggle for rate limiting. **Overridden by `RATE_LIMIT_ENABLED` env var** — if env var is `false`, this setting has no effect. | `true`, `false` |
+| `rate_limit_enabled` | bool string | `true` | Runtime toggle for rate limiting. **Overridden by `RATE_LIMIT_ENABLED` env var** - if env var is `false`, this setting has no effect. | `true`, `false` |
 | `rate_limit_ip_enabled` | bool string | `true` | Runtime toggle for per-IP rate limiting. Only effective when `RATE_LIMIT_ENABLED=true`. | `true`, `false` |
 | `rate_limit_ip_rps` | float | `30` | Per-IP requests per second. Set to `0` for unlimited per-IP rate. | 0–10000 |
 | `rate_limit_ip_burst` | int | `60` | Per-IP burst size for token bucket. | 1–10000 |
@@ -125,17 +125,17 @@ The rate limiting system has two layers, both using token buckets (backed by `go
 - Setting `rate_limit_rps=0` makes every bucket unlimited (no per-key rate limiting)
 
 **Shared settings:**
-- `rate_limit_max_wait_ms` (default 200) — maximum time a request waits in the rate-limiter queue before being rejected with 429. Applies to both per-IP and per-key limiters.
-- The `RATE_LIMIT_ENABLED` environment variable is a **hard kill-switch** — when `false`, both layers are always mounted but become a complete pass-through (no buckets, no headers, no 429s)
+- `rate_limit_max_wait_ms` (default 200) - maximum time a request waits in the rate-limiter queue before being rejected with 429. Applies to both per-IP and per-key limiters.
+- The `RATE_LIMIT_ENABLED` environment variable is a **hard kill-switch** - when `false`, both layers are always mounted but become a complete pass-through (no buckets, no headers, no 429s)
 - When rate limiting is re-enabled after being disabled, all existing buckets are reset to ensure fresh state
 - Unused buckets are cleaned up by a periodic cleanup task that runs every 5 minutes and removes entries that have been idle for more than 10 minutes
 
 When a request is rate-limited, the response includes:
-- `Retry-After: <seconds>` — When the client can retry
-- `X-RateLimit-Limit: <rate>` — The refill rate
-- `X-RateLimit-Remaining: <tokens>` — Remaining tokens in the bucket
-- `X-RateLimit-Burst: <burst>` — The burst capacity
-- `X-RateLimit-Scope: <ip|key>` — Indicates whether the rate limit applies to `ip` (per-IP) or `key` (per-virtual-key)
+- `Retry-After: <seconds>` - When the client can retry
+- `X-RateLimit-Limit: <rate>` - The refill rate
+- `X-RateLimit-Remaining: <tokens>` - Remaining tokens in the bucket
+- `X-RateLimit-Burst: <burst>` - The burst capacity
+- `X-RateLimit-Scope: <ip|key>` - Indicates whether the rate limit applies to `ip` (per-IP) or `key` (per-virtual-key)
 
 ---
 
@@ -169,22 +169,22 @@ The Settings page has 8 collapsible sections:
 Backend settings: `discovery_interval`, `discovery_on_startup`, `discovery_on_provider_create`
 
 #### Appearance (localStorage only)
-- **UI Style:** `cyber-terminal`, `glassmorphism-lite` — stored in localStorage `uiStyle` (note: `clean-saas` is not available)
-- **Theme:** `dark` / `light` — stored in localStorage `theme`
-- **Accent Color:** 10 preset swatches + custom hex picker — stored in localStorage `accentColor`
+- **UI Style:** `cyber-terminal`, `glassmorphism-lite` - stored in localStorage `uiStyle` (note: `clean-saas` is not available)
+- **Theme:** `dark` / `light` - stored in localStorage `theme`
+- **Accent Color:** 10 preset swatches + custom hex picker - stored in localStorage `accentColor`
 
-> **Note:** `theme`, `ui_style`, and `accent_color` are **not** in the backend `AllowedSettings` — they are localStorage-only and cannot be set via `PUT /api/settings`.
+> **Note:** `theme`, `ui_style`, and `accent_color` are **not** in the backend `AllowedSettings` - they are localStorage-only and cannot be set via `PUT /api/settings`.
 
 #### Toast Notifications (localStorage only)
-- **Position:** 6-position visual picker — stored in localStorage `toastPosition`
-- **Auto-dismiss:** 1s–15s slider — stored in localStorage `timeout`
+- **Position:** 6-position visual picker - stored in localStorage `toastPosition`
+- **Auto-dismiss:** 1s–15s slider - stored in localStorage `timeout`
 
 #### Sidebar Quotas (localStorage only)
-- **Show Quotas Pill:** Toggle — stored in localStorage `sidebarQuotaDisabled` (inverted: `true` = hidden)
-- **Refresh Interval:** 1/2/5/10/15/30 minutes or Disabled — stored in localStorage `sidebarQuotaRefreshMin`
+- **Show Quotas Pill:** Toggle - stored in localStorage `sidebarQuotaDisabled` (inverted: `true` = hidden)
+- **Refresh Interval:** 1/2/5/10/15/30 minutes or Disabled - stored in localStorage `sidebarQuotaRefreshMin`
 
 #### Dashboard Refresh (localStorage only)
-- **Refresh Interval:** 10s/30s/1m/2m/5m/10m/Disabled — stored in localStorage `dashboardRefreshSec`
+- **Refresh Interval:** 10s/30s/1m/2m/5m/10m/Disabled - stored in localStorage `dashboardRefreshSec`
 
 #### Logging
 Backend settings: `log_retention`, `stale_request_timeout`
@@ -201,13 +201,13 @@ Backend settings: `rate_limit_enabled`, `rate_limit_rps`, `rate_limit_burst`, `r
 ### Screenshots
 
 ![Settings UI](screenshots/settings.png)
-*Settings page — showing the 8 collapsible sections: Model Discovery, Appearance, Toast, Sidebar Quotas, Dashboard Refresh, Logging, Data Storage, and Rate Limiting.*
+*Settings page - showing the 8 collapsible sections: Model Discovery, Appearance, Toast, Sidebar Quotas, Dashboard Refresh, Logging, Data Storage, and Rate Limiting.*
 
 ![Settings Appearance](screenshots/settings_appearance.png)
-*Settings page — Appearance section expanded, showing UI Style cards (cyber-terminal, glassmorphism-lite), Theme toggle, and Accent Color picker.*
+*Settings page - Appearance section expanded, showing UI Style cards (cyber-terminal, glassmorphism-lite), Theme toggle, and Accent Color picker.*
 
 ![Settings Rate Limiting](screenshots/settings_ratelimit_failover.png)
-*Settings page — Rate Limiting section expanded, showing the enable toggle, RPS selector, and Burst selector.*
+*Settings page - Rate Limiting section expanded, showing the enable toggle, RPS selector, and Burst selector.*
 
 ---
 
@@ -217,7 +217,7 @@ The `docker-compose.yml` sets up the following services:
 
 ### Services
 
-#### `app` — Model Hotel Server
+#### `app` - Model Hotel Server
 
 | Configuration | Value | Description |
 |---------------|-------|-------------|
@@ -245,7 +245,7 @@ environment:
   - ALLOWED_PROVIDER_HOSTS=
 ```
 
-#### `db` — PostgreSQL 16
+#### `db` - PostgreSQL 16
 
 | Configuration | Value | Description |
 |---------------|-------|-------------|
@@ -332,8 +332,8 @@ POSTGRES_DB=modelhotel
 
 # Server configuration
 PORT=:8080
-HOST_PORT=8081  # Docker Compose only — not read by the Go application
-# DISCOVERY_INTERVAL=30m  # DB setting only — set via PUT /api/settings, not read from env
+HOST_PORT=8081  # Docker Compose only - not read by the Go application
+# DISCOVERY_INTERVAL=30m  # DB setting only - set via PUT /api/settings, not read from env
 DATA_DIR=./data
 ADMIN_TOKEN=
 

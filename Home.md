@@ -19,38 +19,38 @@ See [[Development]] for local setup details.
 
 ## Key Features
 
-- **Unified API** — One `/v1/chat/completions` endpoint for all providers
-- **Hotel Routing** — Prefix models with `hotel/` to route through failover groups
-- **Transparent Failover** — Automatic retry on 5xx, 429, 401/403, 404, and timeouts
-- **Circuit Breaker** — Per-provider circuit breaker prevents wasted requests
-- **Virtual Keys** — Per-client API keys with rate limiting and usage tracking
-- **Model Discovery** — Auto-sync 300+ models across 30+ providers
-- **Request Logging** — Full latency decomposition (TTFT, overhead, per-stage timing)
-- **Privacy by Design** — Prompts are never logged, read, or stored
-- **Interactive Chat & Arena** — Built-in UI for testing and comparing models
+- **Unified API** - One `/v1/chat/completions` endpoint for all providers
+- **Hotel Routing** - Prefix models with `hotel/` to route through failover groups
+- **Transparent Failover** - Automatic retry on 5xx, 429, 401/403, 404, and timeouts
+- **Circuit Breaker** - Per-provider circuit breaker prevents wasted requests
+- **Virtual Keys** - Per-client API keys with rate limiting and usage tracking
+- **Model Discovery** - Auto-sync 300+ models across 30+ providers
+- **Request Logging** - Full latency decomposition (TTFT, overhead, per-stage timing)
+- **Privacy by Design** - Prompts are never logged, read, or stored
+- **Interactive Chat & Arena** - Built-in UI for testing and comparing models
 
 ## Documentation
 
 ### Getting Started
 
-- [[Configuration]] — Environment variables, runtime settings, appearance
-- [[Development]] — Local setup, project structure, contributing
+- [[Configuration]] - Environment variables, runtime settings, appearance
+- [[Development]] - Local setup, project structure, contributing
 
 ### Using
 
-- [[Virtual Keys]] — Per-client API key management, rate limiting, usage tracking
-- [[API Reference]] — Proxy and admin API endpoints with examples
-- [[Request Logging]] — Latency decomposition, log management, app logs
+- [[Virtual Keys]] - Per-client API key management, rate limiting, usage tracking
+- [[API Reference]] - Proxy and admin API endpoints with examples
+- [[Request Logging]] - Latency decomposition, log management, app logs
 
 ### Operating
 
-- [[Model Discovery]] — Automatic model synchronization with per-provider metadata
-- [[Failover and Hotel Routing]] — Transparent failover, hotel routing, circuit breaker
+- [[Model Discovery]] - Automatic model synchronization with per-provider metadata
+- [[Failover and Hotel Routing]] - Transparent failover, hotel routing, circuit breaker
 
 ### Reference
 
-- [[Security]] — AES-256-GCM encryption, Argon2id, SHA-256 hashing, URL validation
-- [[Privacy]] — Data handling, what is and isn't captured, local deployment
+- [[Security]] - AES-256-GCM encryption, Argon2id, SHA-256 hashing, URL validation
+- [[Privacy]] - Data handling, what is and isn't captured, local deployment
 
 ## Architecture
 

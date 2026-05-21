@@ -1,6 +1,6 @@
 # 👁️ Privacy
 
-Model Hotel is designed with privacy as a core principle. The system operates as a **dumb pipe** — it routes requests and measures timing, but never inspects, logs, or stores user content.
+Model Hotel is designed with privacy as a core principle. The system operates as a **dumb pipe** - it routes requests and measures timing, but never inspects, logs, or stores user content.
 
 ## What Is Never Captured
 
@@ -16,7 +16,7 @@ This means:
 - **File attachments** (audio, documents) are not read
 - **Request body content** is never written to disk
 
-Model Hotel is a **transparent pass-through** — it measures latency and token counts (as reported by providers), but never looks at the actual content flowing through it.
+Model Hotel is a **transparent pass-through** - it measures latency and token counts (as reported by providers), but never looks at the actual content flowing through it.
 
 ## What Is Logged
 
@@ -49,9 +49,9 @@ The `error_message` field is populated **only when a request fails** and contain
 
 - **Upstream error responses**: When a provider returns a non-200 status code and no failover candidate is available, the raw upstream response body is captured (truncated to 2000 characters for failover responses, 200 characters for SSE events; full error stored in database). This is the provider's error JSON (e.g. `{"error": {"message": "Rate limit exceeded"}}`), not the user's prompt.
 - **Connection failures**: Network-level errors (timeouts, DNS failures, connection refused).
-- **Client disconnect**: `"client disconnected"` — recorded when a streaming client closes the connection mid-stream.
-- **Server restart**: `"request interrupted (server restart)"` — applied to in-flight requests when the server restarts.
-- **Stale cleanup**: `"request interrupted (stale)"` — applied to orphaned requests that exceeded the `stale_request_timeout`.
+- **Client disconnect**: `"client disconnected"` - recorded when a streaming client closes the connection mid-stream.
+- **Server restart**: `"request interrupted (server restart)"` - applied to in-flight requests when the server restarts.
+- **Stale cleanup**: `"request interrupted (stale)"` - applied to orphaned requests that exceeded the `stale_request_timeout`.
 
 ### About `request_hash`
 
@@ -65,13 +65,13 @@ func generateRequestHash() string {
 }
 ```
 
-No part of the user's prompt or request body is used in its generation. The naming is historical — treat it as a **request ID**, not a content fingerprint.
+No part of the user's prompt or request body is used in its generation. The naming is historical - treat it as a **request ID**, not a content fingerprint.
 
 ## Dead `prompt` Column
 
 > ⚠️ **The `prompt` column has been removed.**
 
-Migration 006 originally added a `prompt TEXT` column to `request_logs`, but no application code ever wrote to it. Migration 027 (`internal/db/migrations/027_drop_unused_prompt_column.sql`) dropped the column entirely — it no longer exists in the database schema.
+Migration 006 originally added a `prompt TEXT` column to `request_logs`, but no application code ever wrote to it. Migration 027 (`internal/db/migrations/027_drop_unused_prompt_column.sql`) dropped the column entirely - it no longer exists in the database schema.
 
 This is explicitly documented to avoid confusion when inspecting older migration files. The `prompt` column was abandoned for privacy reasons and has been completely removed.
 
@@ -92,7 +92,7 @@ App logs may contain internal diagnostic information like provider error message
 - API keys (provider or virtual)
 - Request body content
 
-App logs can be purged via the admin API: `DELETE /api/logs/app` — this deletes **ALL** entries, not time-based.
+App logs can be purged via the admin API: `DELETE /api/logs/app` - this deletes **ALL** entries, not time-based.
 
 ## What Is NOT Logged
 
@@ -243,7 +243,7 @@ The optional **Arena History** feature (disabled by default, configurable in Set
 
 - **Model-generated responses** are stored locally for review
 - **Preset prompts** are saved by reference only (e.g. "Dilemma preset")
-- **Custom user-entered text is never logged** — only the fact that a custom prompt was used is recorded
+- **Custom user-entered text is never logged** - only the fact that a custom prompt was used is recorded
 - History data **never leaves your browser** and can be cleared from Settings
 - This is purely a client-side convenience feature; no arena data is sent to the server
 
@@ -254,13 +254,13 @@ The optional **Arena History** feature (disabled by default, configurable in Set
 While Model Hotel does not read your prompts, the underlying providers (OpenAI, Anthropic, DeepSeek, Ollama Cloud, etc.) still receive them in full. Choose providers whose privacy policies align with your requirements.
 
 For sensitive workloads, consider:
-- **Local providers** like [Ollama](https://github.com/ollama/ollama) — nothing leaves your infrastructure
+- **Local providers** like [Ollama](https://github.com/ollama/ollama) - nothing leaves your infrastructure
 - **Self-hosted models** via compatible APIs
 - **Private cloud deployments** with data residency guarantees
 
 ## Local Deployment
 
-For maximum privacy, run Model Hotel locally with [Ollama](https://github.com/ollama/ollama) or another local provider. This keeps all data on your own infrastructure — nothing leaves your machine.
+For maximum privacy, run Model Hotel locally with [Ollama](https://github.com/ollama/ollama) or another local provider. This keeps all data on your own infrastructure - nothing leaves your machine.
 
 To use Ollama as a provider:
 1. Set `ALLOW_HTTP_PROVIDERS=true` (Ollama typically runs on HTTP, not HTTPS)
@@ -303,6 +303,6 @@ For deployments handling sensitive data, consider:
 
 ## Related Documentation
 
-- [[Security]] — Encryption schemes, security headers, and authentication
-- [[Virtual Keys]] — Virtual key creation, hashing, and management
-- [[Request Logging]] — Request log structure, retention, and truncation
+- [[Security]] - Encryption schemes, security headers, and authentication
+- [[Virtual Keys]] - Virtual key creation, hashing, and management
+- [[Request Logging]] - Request log structure, retention, and truncation

@@ -936,7 +936,7 @@ The table below summarizes what each provider type supplies during model discove
 | xAI | Catalog | API | Catalog | Catalog | Live API + catalog |
 | Cohere | API | Catalog | API | API | Live API + catalog |
 | NanoGPT | API | API | API | API | Live API |
-| Z.AI | Catalog | — | Catalog | Catalog | Static catalog |
+| Z.AI | Catalog | - | Catalog | Catalog | Static catalog |
 | OpenCode Go | Catalog | Catalog | Catalog | Catalog | Static catalog |
 | OpenCode Zen | Catalog | Catalog | Catalog | Catalog | Static catalog |
 | Ollama | API | - | API | API | Live API |
@@ -969,6 +969,6 @@ Quota/balance fetches use a circuit breaker with 5 consecutive failure threshold
 
 ## Related Documentation
 
-- [[Failover & Hotel Routing]] — How discovered models are grouped for automatic failover
-- [[Security]] — Provider key encryption and virtual key hashing
-- [[Home]] — Architecture overview and feature summary
+- [[Failover & Hotel Routing]] - How discovered models are grouped for automatic failover
+- [[Security]] - Provider key encryption and virtual key hashing
+- [[Home]] - Architecture overview and feature summary

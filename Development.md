@@ -101,7 +101,7 @@ ADMIN_TOKEN=$(openssl rand -hex 16)
 POSTGRES_PASSWORD=$(openssl rand -hex 16)
 ```
 
-Edit `.env` with your generated values. **Never commit `.env`** — it is gitignored.
+Edit `.env` with your generated values. **Never commit `.env`** - it is gitignored.
 
 ### 4. Start PostgreSQL
 
@@ -241,8 +241,8 @@ go vet ./...
 The `make fmt` command runs both `gci` (import formatting) and `go fmt` on all Go source files.
 
 The CI pipeline runs `golangci-lint` v2.11 with the following linters enabled:
-- `gci` — import ordering
-- `govet` — standard Go vet checks
+- `gci` - import ordering
+- `govet` - standard Go vet checks
 - Additional linters configured in `.golangci.yml`
 
 ### Debug Logging
@@ -339,7 +339,7 @@ Tests use Vitest with jsdom for DOM simulation. Test files are co-located with s
 | `src/utils/` | Helpers (formatting, SSE, model utils) |
 
 Key patterns:
-- **API client:** `api/client.ts` — fetch wrapper with error handling
+- **API client:** `api/client.ts` - fetch wrapper with error handling
 - **Type safety:** All API responses typed via `api/types.ts`
 - **State management:** React Context + `useReducer` for complex state
 - **Styling:** Tailwind CSS v4 with custom theme
@@ -382,7 +382,7 @@ docker compose up -d app
 
 > **⚠️ Important:** `docker compose restart app` does **NOT** pick up frontend changes. You must rebuild.
 
-**Ask before rebuilding** — other developers may be working on the stack.
+**Ask before rebuilding** - other developers may be working on the stack.
 
 ### Environment Variables (Docker)
 
@@ -419,10 +419,10 @@ The CI pipeline (`.github/workflows/ci.yml`) runs on every push and pull request
 
 Before committing changes:
 
-1. ✅ `go test ./...` — All Go tests pass
-2. ✅ `golangci-lint run ./...` — Go linting passes
-3. ✅ `cd web && pnpm lint` — ESLint passes
-4. ✅ `cd web && pnpm biome check` — Biome passes
+1. ✅ `go test ./...` - All Go tests pass
+2. ✅ `golangci-lint run ./...` - Go linting passes
+3. ✅ `cd web && pnpm lint` - ESLint passes
+4. ✅ `cd web && pnpm biome check` - Biome passes
 
 > **Note:** Do NOT run the full Vite build for pre-commit checks. `lint` + `go test` is sufficient.
 

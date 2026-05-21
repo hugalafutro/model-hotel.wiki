@@ -21,56 +21,56 @@ Model Hotel has two related but distinct routing concepts: **transparent failove
 ## Architecture Overview
 
 ```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                           CLIENT REQUEST                                     │
-│                    POST /v1/chat/completions                                 │
-│                    model: "hotel/gpt-4o"                                     │
-└─────────────────────────────────────────────────────────────────────────────┘
-                                      │
-                                      ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                         PROXY LAYER (internal/proxy)                         │
-│  ┌────────────────────────────────────────────────────────────────────────┐ │
-│  │ 1. Model Resolution                                                     │ │
-│  │    - Detect "hotel/" prefix                                             │ │
-│  │    - Extract base model name (e.g. "gpt-4o")                            │ │
-│  └────────────────────────────────────────────────────────────────────────┘ │
-│                                      │                                       │
-│                                      ▼                                       │
-│  ┌────────────────────────────────────────────────────────────────────────┐ │
-│  │ 2. Failover Group Lookup (internal/failover)                           │ │
-│  │    - Query model_failover_groups WHERE display_model = 'gpt-4o'        │ │
-│  │    - Check cache first (5-minute TTL)                                   │ │
-│  │    - Validate: group_enabled = true                                     │ │
-│  └────────────────────────────────────────────────────────────────────────┘ │
-│                                      │                                       │
-│                                      ▼                                       │
-│  ┌────────────────────────────────────────────────────────────────────────┐ │
-│  │ 3. Provider Selection                                                   │ │
-│  │    - Load priority_order JSON array [uuid1, uuid2, uuid3]              │ │
-│  │    - Load entry_enabled map {uuid1: true, uuid2: false}                │ │
-│  │    - Filter: skip disabled entries, disabled models, disabled providers│ │
-│  │    - Filter: skip providers with open circuit breakers                  │ │
-│  │    - Decrypt API keys (AES-256-GCM + Argon2id)                         │ │
-│  │    - Build candidate list in priority order                             │ │
-│  └────────────────────────────────────────────────────────────────────────┘ │
-│                                      │                                       │
-│                                      ▼                                       │
-│  ┌────────────────────────────────────────────────────────────────────────┐ │
-│  │ 4. Sequential Failover Loop                                             │ │
-│  │    - Try candidate #1 → if retriable error, try #2 → if error, try #3  │ │
-│  │    - Exponential backoff between attempts (100ms → 200ms → 400ms...)   │ │
-│    │    - Circuit breaker: RecordFailure on 5xx/429/401/403/404               │ │
-│  │    - Circuit breaker: RecordSuccess on any non-failover response (including 400)                 │ │
-│  └────────────────────────────────────────────────────────────────────────┘ │
-└─────────────────────────────────────────────────────────────────────────────┘
-                                      │
-                                      ▼
-                          ┌───────────────────────┐
-                          │   UPSTREAM PROVIDER   │
-                          │   (OpenAI, Anthropic, │
-                          │    Ollama, etc.)      │
-                          └───────────────────────┘
+┌───────────────────────────────────────────────────────────────┐
+│                      CLIENT REQUEST                            │
+│               POST /v1/chat/completions                        │
+│               model: "hotel/gpt-4o"                            │
+└───────────────────────────────────────────────────────────────┘
+                              │
+                              ▼
+┌───────────────────────────────────────────────────────────────┐
+│                  PROXY LAYER (internal/proxy)                  │
+│ ┌───────────────────────────────────────────────────────────┐ │
+│ │ 1. Model Resolution                                       │ │
+│ │    - Detect "hotel/" prefix                               │ │
+│ │    - Extract base model name (e.g. "gpt-4o")              │ │
+│ └───────────────────────────────────────────────────────────┘ │
+│                              │                                 │
+│                              ▼                                 │
+│ ┌───────────────────────────────────────────────────────────┐ │
+│ │ 2. Failover Group Lookup (internal/failover)             │ │
+│ │    - Query groups WHERE display_model = 'gpt-4o'         │ │
+│ │    - Check cache first (5-minute TTL)                     │ │
+│ │    - Validate: group_enabled = true                       │ │
+│ └───────────────────────────────────────────────────────────┘ │
+│                              │                                 │
+│                              ▼                                 │
+│ ┌───────────────────────────────────────────────────────────┐ │
+│ │ 3. Provider Selection                                     │ │
+│ │    - Load priority_order [uuid1, uuid2, uuid3]            │ │
+│ │    - Load entry_enabled {uuid1: true, uuid2: false}      │ │
+│ │    - Filter: skip disabled entries/models/providers        │ │
+│ │    - Filter: skip open circuit breakers                   │ │
+│ │    - Decrypt API keys (AES-256-GCM + Argon2id)           │ │
+│ │    - Build candidate list in priority order               │ │
+│ └───────────────────────────────────────────────────────────┘ │
+│                              │                                 │
+│                              ▼                                 │
+│ ┌───────────────────────────────────────────────────────────┐ │
+│ │ 4. Sequential Failover Loop                               │ │
+│ │    - Try #1 -> retriable error -> #2 -> error -> #3       │ │
+│ │    - Exponential backoff (100ms -> 200ms -> 400ms...)     │ │
+│ │    - RecordFailure on 5xx/429/401/403/404                 │ │
+│ │    - RecordSuccess on any non-failover (incl. 400)        │ │
+│ └───────────────────────────────────────────────────────────┘ │
+└───────────────────────────────────────────────────────────────┘
+                              │
+                              ▼
+                    ┌───────────────────┐
+                    │  UPSTREAM PROVIDER │
+                    │ (OpenAI, Anthropic,│
+                    │  Ollama, etc.)     │
+                    └───────────────────┘
 ```
 
 ---
@@ -574,7 +574,7 @@ During proxy requests, token usage is tracked against the virtual key used for a
 
 The proxy includes a per-provider circuit breaker that prevents sending requests to providers that are consistently failing, giving them time to recover.
 
-**Success Recording:** The circuit breaker records success for **any response that does NOT trigger failover**. This includes 400 errors (parameter rejections), since these indicate the provider successfully processed the request but rejected it due to invalid parameters — not a provider health issue. Only 5xx, 429 (when enabled), 401/403, and timeouts are recorded as failures.
+**Success Recording:** The circuit breaker records success for **any response that does NOT trigger failover**. This includes 400 errors (parameter rejections), since these indicate the provider successfully processed the request but rejected it due to invalid parameters - not a provider health issue. Only 5xx, 429 (when enabled), 401/403, and timeouts are recorded as failures.
 
 ### State Machine
 
@@ -582,35 +582,36 @@ The circuit breaker operates as a three-state machine:
 
 ```
 ┌──────────────┐
-│   CLOSED     │ ◄────────────────────────────────────┐
-│  (Normal)    │                                      │
-│              │                                      │
-│ • Requests pass through                            │
-│ • Failures increment counter                       │
-│ • Success resets counter                           │
-└──────┬───────┘                                      │
-       │                                              │
-       │ Consecutive failures >= threshold (default: 5)
-       ▼                                              │
-┌──────────────┐                                      │
-│    OPEN      │                                      │
-│  (Failing)   │                                      │
-│              │                                      │
-│ • All requests blocked (skipped during selection)  │
-│ • After cooldown → HALF-OPEN                       │
-│ • Cooldown: 60s (configurable)                     │
-└──────┬───────┘                                      │
-       │                                              │
-       │ Cooldown elapsed                             │
-       ▼                                              │
-┌──────────────┐                                      │
-│  HALF-OPEN   │                                      │
-│  (Testing)   │                                      │
-│              │                                      │
-│ • One probe request allowed                        │
-│ • Success → CLOSED (resets counter)                │
-│ • Failure → OPEN (fresh cooldown)                  │
-└──────────────┘                                      │
+│   CLOSED     │ ◄─────────────────────────┐
+│  (Normal)    │                            │
+│              │                            │
+│ • Requests flow through                   │
+│ • Failures increment counter              │
+│ • Success resets counter                  │
+└──────┬───────┘                            │
+       │                                    │
+       │ failures >= threshold (default: 5) │
+       ▼                                    │
+┌──────────────┐                            │
+│    OPEN      │                            │
+│  (Failing)   │                            │
+│              │                            │
+│ • All requests blocked                    │
+│ • Skipped during selection                │
+│ • After cooldown -> HALF-OPEN             │
+│ • Cooldown: 60s (configurable)            │
+└──────┬───────┘                            │
+       │                                    │
+       │ Cooldown elapsed                   │
+       ▼                                    │
+┌──────────────┐                            │
+│  HALF-OPEN   │                            │
+│  (Testing)   │                            │
+│              │                            │
+│ • One probe request allowed               │
+│ • Success -> CLOSED (resets counter)      │
+│ • Failure -> OPEN (fresh cooldown)        │
+└──────────────┘                            │
 ```
 
 ### Implementation
@@ -657,7 +658,7 @@ if cbEnabled && h.circuitBreaker.IsOpen(prov.ID) {
 }
 ```
 
-This means providers with open circuits are **never tried at all** — they are skipped during the initial provider selection phase, not during the failover process.
+This means providers with open circuits are **never tried at all** - they are skipped during the initial provider selection phase, not during the failover process.
 
 **Client Disconnections:**
 
@@ -919,100 +920,101 @@ Returns all enabled models that can be added to failover groups.
       │ POST /v1/chat/completions
       │ model: "hotel/gpt-4o"
       ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                         PROXY (internal/proxy/proxy.go)                     │
-│  1. Parse request body                                                      │
-│  2. Detect "hotel/" prefix → extract display_model = "gpt-4o"               │
-│  3. Call resolveHotelModel(ctx, "gpt-4o")                                   │
-└─────────────────────────────────────────────────────────────────────────────┘
+┌───────────────────────────────────────────────────────┐
+│          PROXY (internal/proxy/proxy.go)               │
+│  1. Parse request body                                │
+│  2. Detect "hotel/" prefix -> extract "gpt-4o"        │
+│  3. Call resolveHotelModel(ctx, "gpt-4o")             │
+└───────────────────────────────────────────────────────┘
       │
       ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│              FAILOVER LOOKUP (internal/proxy/resolve.go)                    │
-│  1. Check cache: GetCachedFailoverByModel("gpt-4o")                         │
-│     - Cache hit (TTL: 5min) → return cached group                           │
-│     - Cache miss → query DB                                                 │
-│  2. DB query: SELECT * FROM model_failover_groups WHERE display_model='gpt-4o'
-│  3. Validate: group_enabled = true                                          │
-│  4. Validate: priority_order not empty                                      │
-└─────────────────────────────────────────────────────────────────────────────┘
+┌───────────────────────────────────────────────────────┐
+│       FAILOVER LOOKUP (internal/proxy/resolve.go)      │
+│  1. Check cache: GetCachedFailoverByModel("gpt-4o")   │
+│     - Cache hit (TTL: 5min) -> return cached group     │
+│     - Cache miss -> query DB                           │
+│  2. DB: SELECT * FROM model_failover_groups            │
+│     WHERE display_model='gpt-4o'                       │
+│  3. Validate: group_enabled = true                     │
+│  4. Validate: priority_order not empty                 │
+└───────────────────────────────────────────────────────┘
       │
       │ FailoverGroup{
       │   priority_order: [uuid1, uuid2, uuid3],
-      │   entry_enabled: {uuid1: true, uuid2: false, uuid3: true}
+      │   entry_enabled: {uuid1: true, uuid2: false}
       │ }
       ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│           CANDIDATE SELECTION (internal/proxy/resolve.go)                   │
-│  1. Filter by entry_enabled → [uuid1, uuid3] (uuid2 disabled)               │
-│  2. Batch load: GetByIDs([uuid1, uuid3]) → models                           │
-│  3. Batch load: GetByIDs([prov1, prov3]) → providers                        │
-│  4. Filter: skip disabled models/providers                                  │
-│  5. Filter: skip circuit breaker open (IsOpen(provID))                      │
-│  6. Decrypt API keys: DecryptCached(encrypted_key, nonce, salt, master_key) │
-│  7. Build candidates: []modelCandidate                                      │
-└─────────────────────────────────────────────────────────────────────────────┘
+┌───────────────────────────────────────────────────────┐
+│     CANDIDATE SELECTION (internal/proxy/resolve.go)    │
+│  1. Filter by entry_enabled -> [uuid1, uuid3]          │
+│  2. Batch load models: GetByIDs([uuid1, uuid3])        │
+│  3. Batch load providers: GetByIDs([prov1, prov3])     │
+│  4. Filter: skip disabled models/providers              │
+│  5. Filter: skip circuit breaker open                  │
+│  6. Decrypt API keys via DecryptCached(...)             │
+│  7. Build candidates: []modelCandidate                  │
+└───────────────────────────────────────────────────────┘
       │
       │ candidates = [
       │   {model: m1, provider: p1, apiKey: "sk-..."},
       │   {model: m3, provider: p3, apiKey: "sk-..."}
       │ ]
       ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│              FAILOVER LOOP (internal/proxy/proxy.go)                        │
-│  for attempt, candidate := range candidates {                               │
-│                                                                             │
-│    if attempt > 0 {                                                         │
-│      backoff = failoverBackoff(100ms, 2s, attempt)  // 100ms, 200ms, 400ms  │
-│      time.After(backoff)                                                    │
-│    }                                                                        │
-│                                                                             │
-│    ┌─────────────────────────────────────────────────────────────────────┐  │
-│    │ ATTEMPT 0: candidate #1 (uuid1)                                     │  │
-│    │ - Build upstream request (POST /chat/completions)                   │  │
-│    │ - Set auth headers (Bearer or x-api-key for Anthropic)              │  │
-│    │ - Inject stream_options for streaming                               │  │
-│    │ - Send request with timeout (1m non-stream, 10m stream)             │  │
-│    │                                                                     │  │
-│    │ Response: HTTP 502 Bad Gateway                                      │  │
-│    │                                                                     │  │
-│    │ shouldFailover(502) = true  (5xx → failover)                        │  │
-│    │ hasMoreCandidates = true                                            │  │
-│    │ → Continue to next candidate                                        │  │
-│    │                                                                     │  │
-│    │ Circuit breaker: RecordFailure(uuid1)                               │  │
-│    │   - consecutiveFails = 1                                            │  │
-│    │   - threshold = 5 → still Closed                                    │  │
-│    └─────────────────────────────────────────────────────────────────────┘  │
-│                                                                             │
-│    ┌─────────────────────────────────────────────────────────────────────┐  │
-│    │ ATTEMPT 1: candidate #2 (uuid3)                                     │  │
-│    │ - Backoff: 100ms + jitter                                           │  │
-│    │ - Build upstream request                                            │  │
-│    │ - Send request                                                      │  │
-│    │                                                                     │  │
-│    │ Response: HTTP 200 OK                                               │  │
-│    │                                                                     │  │
-│    │ shouldFailover(200) = false                                         │  │
-│    │ → Dispatch to handler (streaming or non-streaming)                  │  │
-│    │                                                                     │  │
-│    │ Circuit breaker: RecordSuccess(uuid3)                               │  │
-│    │   - consecutiveFails = 0 (reset)                                    │  │
-│    └─────────────────────────────────────────────────────────────────────┘  │
-│                                                                             │
-│    return (exit loop on success)                                            │
-│  }                                                                          │
-└─────────────────────────────────────────────────────────────────────────────┘
+┌───────────────────────────────────────────────────────┐
+│         FAILOVER LOOP (internal/proxy/proxy.go)        │
+│  for attempt, candidate := range candidates {          │
+│                                                        │
+│    if attempt > 0 {                                    │
+│      backoff = failoverBackoff(100ms, 2s, attempt)     │
+│      time.After(backoff)                               │
+│    }                                                   │
+│                                                        │
+│    ┌─────────────────────────────────────────────────┐ │
+│    │ ATTEMPT 0: candidate #1 (uuid1)                 │ │
+│    │ - Build upstream POST /chat/completions         │ │
+│    │ - Set auth headers (Bearer or x-api-key)        │ │
+│    │ - Inject stream_options for streaming           │ │
+│    │ - Send with timeout (1m/10m)                   │ │
+│    │                                                 │ │
+│    │ Response: HTTP 502 Bad Gateway                  │ │
+│    │                                                 │ │
+│    │ shouldFailover(502) = true (5xx)               │ │
+│    │ hasMoreCandidates = true                        │ │
+│    │ -> Continue to next candidate                   │ │
+│    │                                                 │ │
+│    │ Circuit breaker: RecordFailure(uuid1)          │ │
+│    │   consecutiveFails = 1, threshold = 5           │ │
+│    └─────────────────────────────────────────────────┘ │
+│                                                        │
+│    ┌─────────────────────────────────────────────────┐ │
+│    │ ATTEMPT 1: candidate #2 (uuid3)                 │ │
+│    │ - Backoff: 100ms + jitter                       │ │
+│    │ - Build upstream request                        │ │
+│    │ - Send request                                  │ │
+│    │                                                 │ │
+│    │ Response: HTTP 200 OK                           │ │
+│    │                                                 │ │
+│    │ shouldFailover(200) = false                     │ │
+│    │ -> Dispatch to stream/non-stream handler         │ │
+│    │                                                 │ │
+│    │ Circuit breaker: RecordSuccess(uuid3)          │ │
+│    │   consecutiveFails = 0 (reset)                  │ │
+│    └─────────────────────────────────────────────────┘ │
+│                                                        │
+│    return (exit loop on success)                        │
+│  }                                                     │
+└───────────────────────────────────────────────────────┘
       │
       │ Response body streamed to client
       ▼
-┌────────────┐
-│   CLIENT   │
-│ Receives:  │
-│ - HTTP 200 │
-│ - SSE stream with completion │
-│ - Usage: {prompt_tokens: 10, completion_tokens: 50} │
-└────────────┘
+┌──────────────────────────┐
+│         CLIENT           │
+│       Receives:          │
+│      - HTTP 200           │
+│ - SSE stream + completion│
+│ - Usage: {prompt: 10,    │
+│     completion_tokens:50}│
+└──────────────────────────┘
 ```
 
 ### Circuit Breaker State Transitions
@@ -1211,8 +1213,8 @@ Circuit breaker state checks are O(1) with RWMutex-protected map lookups. The fa
 
 ## Related Documentation
 
-- [[Configuration]] — Environment variables, database settings, runtime configuration
-- [[Model Discovery]] — How models are discovered and failover groups are auto-generated
-- [[Security]] — Provider key encryption and virtual key hashing
-- [[API Reference]] — Proxy and admin API endpoints with examples
-- [[Home]] — Architecture overview and feature summary
+- [[Configuration]] - Environment variables, database settings, runtime configuration
+- [[Model Discovery]] - How models are discovered and failover groups are auto-generated
+- [[Security]] - Provider key encryption and virtual key hashing
+- [[API Reference]] - Proxy and admin API endpoints with examples
+- [[Home]] - Architecture overview and feature summary

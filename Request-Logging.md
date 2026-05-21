@@ -415,7 +415,7 @@ For SSE events, error messages are truncated to 200 characters with a `…` suff
 For **failover non-200 responses**, the upstream error body is truncated to **2000 characters** (with `…` suffix) before logging and forwarding to the client. This prevents excessively large error responses from consuming memory or log space.
 
 ```go
-msg = fmt.Sprintf("Request failed: %s — %s", logEntry.modelID, logEntry.errorMessage)
+msg = fmt.Sprintf("Request failed: %s - %s", logEntry.modelID, logEntry.errorMessage)
 if len(msg) > 200 {
     msg = msg[:200] + "…"
 }

@@ -168,7 +168,7 @@ The admin token is generated on first startup and saved to `.data/admin-token`. 
 
 #### PUT `/api/providers/{id}`
 
-**Request Body:** All fields optional for partial update. Accepts `name`, `base_url`, `api_key`, and `enabled` — unlike POST which does not accept `enabled`.
+**Request Body:** All fields optional for partial update. Accepts `name`, `base_url`, `api_key`, and `enabled` - unlike POST which does not accept `enabled`.
 
 #### DELETE `/api/providers/{id}`
 

@@ -46,7 +46,7 @@ func Generate() (string, error) {
 }
 ```
 
-- **Source**: `crypto/rand` — cryptographically secure pseudo-random number generator
+- **Source**: `crypto/rand` - cryptographically secure pseudo-random number generator
 - **Entropy**: 128 bits (16 bytes × 8 bits)
 - **Encoding**: Lowercase hexadecimal
 - **Uniqueness**: Probability of collision is negligible (~1 in 2¹²⁸)
@@ -87,7 +87,7 @@ func Hash(key string) string {
 - **Lookup**: Incoming requests hash the provided token and compare hashes
 - **Deletion**: Removing a key from the database immediately invalidates it
 - **Rotation**: Create a new key, update clients, delete the old key
-- **Recovery**: Lost keys **cannot** be recovered — generate a new one
+- **Recovery**: Lost keys **cannot** be recovered - generate a new one
 
 ## Authentication Flow
 
@@ -359,7 +359,7 @@ Note: `key` is always empty string in list/get responses. `rate_limit_*` fields 
 > - The key hash is removed from the database immediately
 > - Any subsequent request using that key receives `401 Unauthorized`
 > - Historical logs retain the `virtual_key_name` for auditing
-> - **Recovery is impossible** — create a new key if needed
+> - **Recovery is impossible** - create a new key if needed
 
 ## Rate Limiting
 
@@ -379,7 +379,7 @@ Virtual keys can override global rate limits via `rate_limit_rps` and `rate_limi
 
 - **`null`**: Use global settings from `settings` table
 - **`0` for RPS**: Unlimited requests (no rate limiting for this key)
-- **`0` for burst**: Invalid — rejected on creation/update (must be ≥ 1)
+- **`0` for burst**: Invalid - rejected on creation/update (must be ≥ 1)
 
 ### Rate Limit Response
 
@@ -425,7 +425,7 @@ func (r *Repository) AddTokens(ctx context.Context, keyHash string, tokens int) 
 - **When**: After successful proxy request completion
 - **What**: `prompt_tokens + completion_tokens` from provider response
 - **How**: Async fire-and-forget with 5-second timeout
-- **Accuracy**: Best-effort tally — may lag behind actual usage
+- **Accuracy**: Best-effort tally - may lag behind actual usage
 
 ### Last Used Timestamp
 
@@ -565,10 +565,10 @@ Historical logs retain virtual_key_name for audit
 
 | Property | Implementation |
 |----------|---------------|
-| **Storage** | SHA-256 hash only — raw key never persisted |
+| **Storage** | SHA-256 hash only - raw key never persisted |
 | **Key format** | `sk-` + 32 hex chars (128 bits entropy) |
 | **Key preview** | First 3 + last 2 chars stored as `key_preview` (e.g., `sk-...01`) |
-| **Deletion** | Permanent — `DELETE` removes key entirely |
+| **Deletion** | Permanent - `DELETE` removes key entirely |
 | **Per-key tracking** | Token usage logged per virtual key |
 | **Rate limiting** | Independent token bucket per key |
 | **Audit trail** | Logs retain `virtual_key_name` after deletion |
@@ -583,6 +583,7 @@ Historical logs retain virtual_key_name for audit
 ### Create Key Dialog
 
 ![Create Key Dialog](screenshots/createprivatekeymodal.png)
+
 *Key creation dialog - the plaintext key is shown only once. Copy it immediately.*
 
 ## Troubleshooting
@@ -617,12 +618,12 @@ Historical logs retain virtual_key_name for audit
 **Symptoms**: Plaintext key not saved; only preview available
 
 **Resolution**:
-- **Impossible to recover** — this is by design
+- **Impossible to recover** - this is by design
 - Create a new key and update clients
 - Delete the old key once migrated
 
 ## Related Documentation
 
-- [[Security]] — How provider keys are encrypted and managed
-- [[Configuration]] — Global and per-key rate limit configuration
-- [[Request Logging]] — How virtual keys appear in audit logs
+- [[Security]] - How provider keys are encrypted and managed
+- [[Configuration]] - Global and per-key rate limit configuration
+- [[Request Logging]] - How virtual keys appear in audit logs
