@@ -15,7 +15,7 @@
 ### Operating
 
 - 🔍 [[Model Discovery]]
-- 🔀 [[Failover & Hotel Routing]]
+- 🔀 [[Failover and Hotel Routing]]
 
 ### Reference
 
