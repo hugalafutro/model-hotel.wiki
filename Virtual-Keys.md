@@ -577,12 +577,12 @@ Historical logs retain virtual_key_name for audit
 
 ### Virtual Keys List
 
-![Virtual Keys List](placeholder-virtualkeys-list.png)
+![Virtual Keys List](screenshots/virtual_keys.png)
 *Virtual Keys page showing all keys with name, preview, tokens used, last used timestamp, and delete button*
 
 ### Create Key Dialog
 
-![Create Key Dialog](placeholder-virtualkeys-create-dialog.png)
+![Create Key Dialog](screenshots/createprivatekeymodal.png)
 *Key creation dialog - the plaintext key is shown only once. Copy it immediately.*
 
 ## Troubleshooting

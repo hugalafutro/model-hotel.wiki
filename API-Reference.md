@@ -145,7 +145,7 @@ The admin token is generated on first startup and saved to `.data/admin-token`. 
 ]
 ```
 
-![Providers Page](placeholder-providers-page.png)
+![Providers Page](screenshots/providers.png)
 
 #### POST `/api/providers`
 
@@ -319,7 +319,7 @@ Refreshes quota/balance information for all providers that support it.
 ]
 ```
 
-![Models Page](placeholder-models-page-api.png)
+![Models Page](screenshots/models.png)
 
 #### PATCH `/api/models/{id}`
 
@@ -416,7 +416,7 @@ On error:
 }
 ```
 
-![Failover Groups Page](placeholder-failover-groups-api.png)
+![Failover Groups Page](screenshots/failover.png)
 
 #### POST `/api/failover-groups`
 
@@ -547,7 +547,7 @@ Returns available models that can be added to failover groups.
 ]
 ```
 
-![Virtual Keys Page](placeholder-virtualkeys-api.png)
+![Virtual Keys Page](screenshots/virtual_keys.png)
 
 #### POST `/api/virtual-keys`
 
@@ -658,7 +658,7 @@ Returns available models that can be added to failover groups.
 }
 ```
 
-![Request Logs Page](placeholder-request-logs-api.png)
+![Request Logs Page](screenshots/logs.png)
 
 #### DELETE `/api/logs/purge`
 
@@ -766,7 +766,7 @@ Returns available models that can be added to failover groups.
 ]
 ```
 
-![Backups Section](placeholder-backups-section.png)
+![Backups Section](screenshots/settings_backup.png)
 
 #### POST `/api/backups`
 
@@ -821,7 +821,7 @@ Downloads the backup file.
 }
 ```
 
-![Settings Page](placeholder-settings-api.png)
+![Settings Page](screenshots/settings.png)
 
 #### PUT `/api/settings`
 

@@ -376,7 +376,7 @@ func (h *Handler) resolveHotelModel(ctx context.Context, displayModel string) ([
 }
 ```
 
-![Failover Groups](placeholder-failover-groups.png)
+![Failover Groups](screenshots/failover.png)
 *Failover Groups page - showing groups with enabled status, model entries, and priority badges*
 
 ---

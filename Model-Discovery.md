@@ -915,10 +915,10 @@ This ensures cache consistency at the cost of cache hit rate during active disco
 
 ## UI Screenshots
 
-![Models Page](placeholder-models-page.png)
+![Models Page](screenshots/models.png)
 *Model catalog with provider, pricing, context length, and enabled toggle columns*
 
-![Model Detail Panel](placeholder-model-detail-panel.png)
+![Model Detail Panel](screenshots/modeldetailsmodal.png)
 *Model detail slide-over panel with configuration, pricing, capabilities, and test button*
 
 ---

@@ -232,7 +232,7 @@ Shows all proxy requests with:
 - Click-through to provider/model details
 - Status code color coding (green for 2xx, red for 4xx/5xx)
 
-![Request Logs](placeholder-request-logs.png)
+![Request Logs](screenshots/logs.png)
 
 ### App Logs
 
@@ -247,7 +247,7 @@ Shows the server's own application logs:
   - **Ring buffer mode** (default) - returns the last N entries from an in-memory buffer of 500, with optional `?after=` polling for live updates
   - **History mode** (`?history=true`) - queries the database with full filtering, pagination, and sorting
 
-![App Logs](placeholder-app-logs.png)
+![App Logs](screenshots/applogs.png)
 
 #### App Logs Schema
 

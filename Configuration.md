@@ -200,13 +200,13 @@ Backend settings: `rate_limit_enabled`, `rate_limit_rps`, `rate_limit_burst`, `r
 
 ### Screenshots
 
-![Settings UI](placeholder-settings-overview.png)
+![Settings UI](screenshots/settings.png)
 *Settings page — showing the 8 collapsible sections: Model Discovery, Appearance, Toast, Sidebar Quotas, Dashboard Refresh, Logging, Data Storage, and Rate Limiting.*
 
-![Settings Appearance](placeholder-settings-appearance.png)
+![Settings Appearance](screenshots/settings_appearance.png)
 *Settings page — Appearance section expanded, showing UI Style cards (cyber-terminal, glassmorphism-lite), Theme toggle, and Accent Color picker.*
 
-![Settings Rate Limiting](placeholder-settings-rate-limiting.png)
+![Settings Rate Limiting](screenshots/settings_ratelimit_failover.png)
 *Settings page — Rate Limiting section expanded, showing the enable toggle, RPS selector, and Burst selector.*
 
 ---

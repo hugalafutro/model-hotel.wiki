@@ -247,7 +247,7 @@ The optional **Arena History** feature (disabled by default, configurable in Set
 - History data **never leaves your browser** and can be cleared from Settings
 - This is purely a client-side convenience feature; no arena data is sent to the server
 
-![Arena History Settings](placeholder-arena-history-settings.png)
+![Arena History Settings](screenshots/arenahistorymodal.png)
 
 ## Provider Trust
 
