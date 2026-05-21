@@ -10,37 +10,37 @@ Environment variables are read once at server startup and cannot be changed at r
 
 ### Required Variables
 
-| Variable | Type | Default | Description | Example |
-|----------|------|---------|-------------|---------|
-| `MASTER_KEY` | string | — | Master encryption key for provider API keys. Used as input to Argon2id key derivation before AES-256-GCM encryption. **Must be strong and kept secret.** Rotating this key invalidates ALL encrypted provider API keys — they must be re-encrypted after rotation. | `openssl rand -base64 32` |
-| `POSTGRES_PASSWORD` | string | — | PostgreSQL password. Required if `DATABASE_URL` is not set. Used to construct the connection string from `POSTGRES_USER`, `POSTGRES_HOST`, and `POSTGRES_DB`. | `openssl rand -hex 16` |
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `MASTER_KEY` | string | — | Master encryption key for provider API keys. Used as input to Argon2id key derivation before AES-256-GCM encryption. **Must be strong and kept secret.** Rotating this key invalidates ALL encrypted provider API keys — they must be re-encrypted after rotation. Generate with `openssl rand -base64 32`. |
+| `POSTGRES_PASSWORD` | string | — | PostgreSQL password. Required if `DATABASE_URL` is not set. Used to construct the connection string from `POSTGRES_USER`, `POSTGRES_HOST`, and `POSTGRES_DB`. Generate with `openssl rand -hex 16`. |
 
 > **Note:** `DATABASE_URL` takes precedence over the `POSTGRES_*` components. If `DATABASE_URL` is set, the other PostgreSQL variables are ignored.
 
 ### Optional Variables
 
-| Variable | Type | Default | Description | Example |
-|----------|------|---------|-------------|---------|
-| `DATABASE_URL` | string | (constructed) | PostgreSQL connection string. If not set, constructed from `POSTGRES_USER:POSTGRES_PASSWORD@POSTGRES_HOST:5432/POSTGRES_DB`. | `postgres://user:pass@localhost:5432/modelhotel` |
-| `POSTGRES_USER` | string | `modelhotel` | PostgreSQL username (used if `DATABASE_URL` not set). | `modelhotel` |
-| `POSTGRES_HOST` | string | `db` | PostgreSQL host (used if `DATABASE_URL` not set). In Docker Compose, this is the `db` service name. | `db` or `localhost` |
-| `POSTGRES_DB` | string | `modelhotel` | PostgreSQL database name (used if `DATABASE_URL` not set). | `modelhotel` |
-| `PORT` | string | `:8080` | Server listen address inside the container. | `:8080` |
-| `HOST_PORT` | string | `8081` | Docker Compose deployment only. Port exposed on the host machine. Maps to container port 8080. Not read by the Go application — used exclusively by `docker-compose.yml` for port mapping. | `8081` |
-| `DATA_DIR` | string | `./data` | Directory for persistent data (admin token file, etc.). In Docker, mounted to `/data`. | `./data` |
-| `ADMIN_TOKEN` | string | (auto-generated) | Fixed admin token for API authentication. Auto-generated on first run if empty, displayed once in logs, then stored as SHA-256 hash in `<DATA_DIR>/admin-token`. Regenerate by deleting that file and restarting. | `openssl rand -hex 16` |
-| `ALLOW_HTTP_PROVIDERS` | bool | `false` | Allow HTTP (non-HTTPS) provider base URLs. Useful for local Ollama instances or testing with mock servers. | `true` or `false` |
-| `RATE_LIMIT_ENABLED` | bool | `true` | **Hard kill-switch** for rate limiting. When `false`, the rate-limiting middleware is always mounted but becomes a complete pass-through (no buckets allocated, no headers, no 429 responses). Cannot be overridden at runtime. | `true` or `false` |
-| `RATE_LIMIT_IP_RPS` | float | `30` | Per-IP requests per second for the token bucket rate limiter. Clamped to 0–10000. | `30` |
-| `RATE_LIMIT_IP_BURST` | int | `60` | Per-IP maximum burst size for the token bucket. Clamped to 1–10000. | `60` |
-| `MAX_REQUEST_SIZE` | int | `10485760` | Maximum request body size in bytes. Clamped to 1KB–100MB. Default is 10 MB. | `10485760` |
-| `CORS_ORIGINS` | string (comma-separated) | `http://localhost:5173,http://localhost:8081` | Comma-separated list of allowed CORS origins. Must include the scheme (e.g. `http://`). Wildcard `*` is explicitly rejected (incompatible with credentials=true). | `http://localhost:5173,http://localhost:8081` |
-| `ALLOWED_PROVIDER_HOSTS` | string (comma-separated) | (empty) | Comma-separated list of additional allowed provider hosts. Built-in provider hosts are **always** allowed regardless of this setting. Hosts listed here bypass loopback blocking, so `localhost` can be added for local Ollama. | `localhost,api.example.com` |
-| `TRUSTED_PROXIES` | string (comma-separated CIDR) | (none) | Comma-separated list of CIDR ranges for correct client IP detection behind reverse proxies. Only needed when running behind nginx, Cloudflare, etc. | `10.0.0.0/8,172.16.0.0/12` |
-| `DATABASE_MAX_CONNS` | int | `25` | Maximum database connection pool size. Clamped to 1–1000. | `25` |
-| `DATABASE_MIN_CONNS` | int | `5` | Minimum database connection pool size. Clamped to 1–1000. Cannot exceed `DATABASE_MAX_CONNS`. | `5` |
-| `MODELSDEV_ENABLED` | bool | `true` | Enable loading models.dev catalogue at startup for model enrichment data. | `true` or `false` |
-| `DEBUG_LOG` | bool | `false` | Enable debug-level structured logging. Logs are written to stdout in JSON format. | `true` or `false` |
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `DATABASE_URL` | string | (constructed) | PostgreSQL connection string. If not set, constructed from `POSTGRES_USER:POSTGRES_PASSWORD@POSTGRES_HOST:5432/POSTGRES_DB`. E.g. `postgres://user:pass@localhost:5432/modelhotel` |
+| `POSTGRES_USER` | string | `modelhotel` | PostgreSQL username (used if `DATABASE_URL` not set). |
+| `POSTGRES_HOST` | string | `db` | PostgreSQL host (used if `DATABASE_URL` not set). In Docker Compose, this is the `db` service name; use `localhost` for local dev. |
+| `POSTGRES_DB` | string | `modelhotel` | PostgreSQL database name (used if `DATABASE_URL` not set). |
+| `PORT` | string | `:8080` | Server listen address inside the container. E.g. `:8080` |
+| `HOST_PORT` | string | `8081` | Docker Compose deployment only. Port exposed on the host machine. Maps to container port 8080. Not read by the Go application — used exclusively by `docker-compose.yml` for port mapping. |
+| `DATA_DIR` | string | `./data` | Directory for persistent data (admin token file, etc.). In Docker, mounted to `/data`. |
+| `ADMIN_TOKEN` | string | (auto-generated) | Fixed admin token for API authentication. Auto-generated on first run if empty, displayed once in logs, then stored as SHA-256 hash in `<DATA_DIR>/admin-token`. Regenerate by deleting that file and restarting. Generate with `openssl rand -hex 16`. |
+| `ALLOW_HTTP_PROVIDERS` | bool | `false` | Allow HTTP (non-HTTPS) provider base URLs. Useful for local Ollama instances or testing with mock servers. |
+| `RATE_LIMIT_ENABLED` | bool | `true` | **Hard kill-switch** for rate limiting. When `false`, the rate-limiting middleware is always mounted but becomes a complete pass-through (no buckets allocated, no headers, no 429 responses). Cannot be overridden at runtime. |
+| `RATE_LIMIT_IP_RPS` | float | `30` | Per-IP requests per second for the token bucket rate limiter. Clamped to 0–10000. |
+| `RATE_LIMIT_IP_BURST` | int | `60` | Per-IP maximum burst size for the token bucket. Clamped to 1–10000. |
+| `MAX_REQUEST_SIZE` | int | `10485760` | Maximum request body size in bytes. Clamped to 1KB–100MB. Default is 10 MB. |
+| `CORS_ORIGINS` | string (comma-separated) | `http://localhost:5173,http://localhost:8081` | Comma-separated list of allowed CORS origins. Must include the scheme (e.g. `http://`). Wildcard `*` is explicitly rejected (incompatible with credentials=true). |
+| `ALLOWED_PROVIDER_HOSTS` | string (comma-separated) | (empty) | Comma-separated list of additional allowed provider hosts. Built-in provider hosts are **always** allowed regardless of this setting. Hosts listed here bypass loopback blocking, so `localhost` can be added for local Ollama. E.g. `localhost,api.example.com` |
+| `TRUSTED_PROXIES` | string (comma-separated CIDR) | (none) | Comma-separated list of CIDR ranges for correct client IP detection behind reverse proxies. Only needed when running behind nginx, Cloudflare, etc. E.g. `10.0.0.0/8,172.16.0.0/12` |
+| `DATABASE_MAX_CONNS` | int | `25` | Maximum database connection pool size. Clamped to 1–1000. |
+| `DATABASE_MIN_CONNS` | int | `5` | Minimum database connection pool size. Clamped to 1–1000. Cannot exceed `DATABASE_MAX_CONNS`. |
+| `MODELSDEV_ENABLED` | bool | `true` | Enable loading models.dev catalogue at startup for model enrichment data. |
+| `DEBUG_LOG` | bool | `false` | Enable debug-level structured logging. Logs are written to stdout in JSON format. |
 
 ### Built-in Provider Hosts
 

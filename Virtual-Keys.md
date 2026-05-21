@@ -5,12 +5,12 @@ Virtual keys are client-facing API keys that provide authenticated access to the
 ## Overview
 
 ```
-┌──────────┐      Virtual Key       ┌──────────┐      Provider API Key
-│  Client  │ ──────────────────────► │  Proxy   │ ─────────────────────► Provider
-│          │                          │          │
-└──────────┘                          └──────────┘
-      (Bearer: sk-abc123...)              (Decrypts provider key
-                                            using MASTER_KEY)
+┌──────────┐   Virtual Key    ┌──────────┐  Provider API Key
+│  Client  │ ───────────────► │  Proxy   │ ─────────────────► Provider
+│          │                  │          │
+└──────────┘                  └──────────┘
+  (Bearer: sk-abc123...)       (Decrypts provider key
+                                  using MASTER_KEY)
 ```
 
 1. Client includes a virtual key in the `Authorization: Bearer <virtual-key>` header

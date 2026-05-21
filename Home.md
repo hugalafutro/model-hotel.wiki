@@ -4,6 +4,8 @@
 
 A single OpenAI-compatible endpoint that sits in front of all your LLM providers. Route requests across models using your own priority ordering, fail over automatically when a provider goes down, and see exactly where your tokens are going.
 
+![Dashboard](screenshots/dashboard.png)
+
 ## Quick Start
 
 ```bash
