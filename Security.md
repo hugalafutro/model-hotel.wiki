@@ -1,0 +1,396 @@
+# 🛡️ Security
+
+Model Hotel implements multiple layers of security to protect sensitive data and prevent unauthorized access. This document describes the security architecture, encryption mechanisms, authentication flows, and protective measures.
+
+## Security Architecture Overview
+
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                              Request Flow                                    │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+                              Client Request
+                                   │
+                                   ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│  1. IP Rate Limiter (DoS Protection)                                        │
+│     - Token bucket per IP address                                           │
+│     - Runs BEFORE authentication                                            │
+│     - Configurable: 30 RPS default, 60 burst                                │
+│     - Respects X-Forwarded-For when behind trusted proxy                    │
+└─────────────────────────────────────────────────────────────────────────────┘
+                                   │
+                                   ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│  2. Request Size Limiting                                                   │
+│     - MAX_REQUEST_SIZE (default 10MB)                                       │
+│     - Enforced at stream level via http.MaxBytesReader                      │
+└─────────────────────────────────────────────────────────────────────────────┘
+                                   │
+                                   ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│  3a. Admin API Path (/api/*)                                                │
+│      ┌─────────────────────────────────────────────────────────────────┐    │
+│      │ Admin Token Validation                                           │    │
+│      │ - Bearer token from Authorization header                         │    │
+│      │ - SHA-256 hashed storage                                         │    │
+│      │ - Constant-time comparison (crypto/subtle)                       │    │
+│      │ - HTTP 401 on failure                                            │    │
+│      └─────────────────────────────────────────────────────────────────┘    │
+└─────────────────────────────────────────────────────────────────────────────┘
+                                   │
+                                   ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│  3b. Proxy API Path (/v1/chat/completions)                                  │
+│      ┌─────────────────────────────────────────────────────────────────┐    │
+│      │ Virtual Key Validation                                           │    │
+│      │ - Bearer key (sk-...) from Authorization header                  │    │
+│      │ - SHA-256 hashed, DB lookup                                      │    │
+│      │ - Last-used timestamp updated asynchronously                     │    │
+│      │ - HTTP 401 on failure                                            │    │
+│      └─────────────────────────────────────────────────────────────────┘    │
+└─────────────────────────────────────────────────────────────────────────────┘
+                                   │
+                                   ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│  4. Per-Key Rate Limiter (Usage Control)                                    │
+│     - Token bucket per virtual key hash                                     │
+│     - Configurable RPS/burst per key or global default                      │
+│     - Graceful backpressure (max_wait_ms)                                   │
+└─────────────────────────────────────────────────────────────────────────────┘
+                                   │
+                                   ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│  5. CORS Middleware                                                         │
+│     - Origin allowlist (CORS_ORIGINS)                                       │
+│     - Preflight caching (24h)                                               │
+│     - Credentials allowed                                                   │
+└─────────────────────────────────────────────────────────────────────────────┘
+                                   │
+                                   ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│  6. Security Headers                                                        │
+│     - X-Content-Type-Options: nosniff                                       │
+│     - X-Frame-Options: DENY                                                 │
+│     - Referrer-Policy: strict-origin-when-cross-origin                      │
+│     - Strict-Transport-Security: max-age=63072000; includeSubDomains; preload (when TLS active) │
+└─────────────────────────────────────────────────────────────────────────────┘
+                                   │
+                                   ▼
+                              Target Handler
+```
+
+---
+
+## Encryption at Rest
+
+### Provider API Keys (Argon2id + AES-256-GCM)
+
+Provider API keys are encrypted using **AES-256-GCM**. The `MASTER_KEY` environment variable is **never used directly** as the encryption key. Instead, it is fed through **Argon2id** key derivation (with a per-provider random salt) to produce a 256-bit AES key. This means the `MASTER_KEY` can be any length — only the derived key is ever used in cryptographic operations.
+
+Each provider gets a unique random 32-byte salt (generated via `crypto/rand`), stored alongside the ciphertext and nonce in the database (`key_salt` column). This ensures each provider has a unique derived key — compromising one does not compromise others.
+
+### Key Derivation Parameters
+
+| Parameter | Value |
+|-----------|-------|
+| Salt | Random 32-byte per-provider (stored in `key_salt` column) |
+| Time cost | 1 |
+| Memory cost | 8 MB |
+| Threads | 4 |
+| Output length | 32 bytes (256 bits) |
+
+### Key Cache
+
+Decrypted provider keys are held in an in-memory cache to avoid re-deriving the Argon2id key on every request:
+
+- **TTL**: 10 minutes (configurable via `key_cache_ttl` setting) — cached entries expire and must be re-decrypted
+- **Thread safety**: Protected by `sync.RWMutex` — multiple goroutines can read concurrently; writes are exclusive
+- **Cache key**: Derived from the hex-encoded ciphertext + nonce + salt, so changing a provider's key invalidates the cache entry naturally
+- **Eviction**: A background goroutine runs periodically, purging expired entries
+- **Warm-up**: On startup, all enabled providers' keys are pre-loaded into the cache (`WarmKeyCache`)
+
+This is a security trade-off: caching reduces Argon2id computation overhead on hot paths, but means decrypted keys exist in memory for up to 10 minutes. In practice, this is acceptable because:
+1. The keys are short-lived in cache (10-minute TTL)
+2. An attacker with memory access has already compromised the process
+3. Argon2id is intentionally expensive — without caching, each request would pay the full derivation cost
+
+---
+
+## Hashing
+
+### Virtual Keys
+
+Virtual keys use the `sk-` prefix (e.g., `sk-a1b2c3d4e5f6a7b8`) and are stored as **SHA-256 hashes** only:
+
+- The raw key is generated using `crypto/rand` (16 random bytes, hex-encoded with the `sk-` prefix)
+- The raw key is shown **once** on creation, then discarded — it is never stored in plaintext
+- Only the SHA-256 hash is persisted in the `virtual_keys` table
+- Lookup compares SHA-256 of the provided Bearer token against the stored hash
+- A key preview (`sk-...01`) is stored for display purposes in the UI
+
+### Admin Token
+
+The admin token is **SHA-256 hashed** before storage:
+
+- Plaintext token is displayed once on first run (in the server logs)
+- Hash stored in `<DATA_DIR>/admin-token` with `0600` permissions (owner read/write only)
+- Regenerate by deleting the file and restarting
+- **Constant-time comparison** via `crypto/subtle.ConstantTimeCompare` prevents timing attacks
+- Legacy plaintext tokens are automatically migrated to hashed format on next validation — if the stored file is not 64 hex characters, it is assumed to be a legacy plaintext token, hashed, and the file is overwritten with the hash
+
+The generated token is 32 hex characters (derived from a random UUID hashed with SHA-256, truncated).
+
+### Hash Format
+
+Stored admin token hashes use the `sha256:` prefix format:
+```
+sha256:<64-character-hex-hash>
+```
+
+Legacy formats (bare 64-char hex or plaintext) are automatically migrated on first access.
+
+---
+
+## Authentication
+
+### Admin API Authentication
+
+The admin API requires a Bearer token in the `Authorization` header:
+
+```
+Authorization: Bearer <admin-token>
+```
+
+**Validation flow:**
+1. Extract token from `Authorization: Bearer` header
+2. Compute SHA-256 hash of provided token
+3. Compare against stored hash using `crypto/subtle.ConstantTimeCompare`
+4. Return HTTP 401 with generic "Invalid admin token" message on failure
+
+The constant-time comparison prevents timing attacks that could leak information about the valid token.
+
+### Proxy API Authentication (Virtual Keys)
+
+The proxy API requires a virtual key in the `Authorization` header:
+
+```
+Authorization: Bearer <virtual-key>
+```
+
+**Validation flow:**
+1. Extract key from `Authorization: Bearer` header
+2. Compute SHA-256 hash of provided key
+3. Look up hash in `virtual_keys` database table
+4. On success: store key hash in request context for downstream middleware
+5. On success: update `last_used_at` timestamp asynchronously (fire-and-forget with 5-second timeout)
+6. Return HTTP 401 with generic "Invalid virtual key" message on failure
+
+The generic error message prevents enumeration attacks (attackers cannot determine if a key format is valid vs. completely invalid).
+
+---
+
+## Rate Limiting
+
+Model Hotel uses a two-layer rate limiting system:
+
+### Layer 1: Per-IP Rate Limiting (DoS Protection)
+
+Applied **before authentication**, before the per-key limiter:
+
+- Independent buckets per client IP address
+- Configurable via DB settings:
+  - `rate_limit_ip_rps` (default: 30)
+  - `rate_limit_ip_burst` (default: 60)
+  - `rate_limit_ip_enabled` (default: true)
+- Always active when `RATE_LIMIT_ENABLED=true` (cannot be bypassed by users)
+- Mounted before auth middleware to catch unauthenticated floods (brute-force key guessing, etc.)
+- Respects `X-Forwarded-For` and `X-Real-IP` headers only when request originates from trusted proxy (configured via `TRUSTED_PROXIES` CIDR list)
+
+### Layer 2: Per-Virtual-Key Rate Limiting (Usage Control)
+
+Applied after authentication:
+
+- Independent buckets per key (no cross-key interference)
+- Configurable via DB settings:
+  - `rate_limit_rps` (default: 10)
+  - `rate_limit_burst` (default: 20)
+- Per-key overrides supported (set when creating virtual key)
+- Unlimited mode: set `rate_limit_rps=0` to disable limiting for specific keys
+
+### Shared Configuration
+
+Both layers share:
+- `rate_limit_max_wait_ms` (default: 200ms) — maximum time a request waits in the rate-limiter queue before being rejected with HTTP 429
+- Returns standard `Retry-After` and `X-RateLimit-*` headers on 429 responses
+- **Environment variable kill-switch** (`RATE_LIMIT_ENABLED=false`) completely removes the rate-limiting middleware — it is not merely "disabled", it becomes a no-op
+- Runtime toggle via `rate_limit_enabled` / `rate_limit_ip_enabled` settings (only effective when the env var is `true`)
+- When rate limiting is re-enabled after being disabled, all existing buckets are reset
+- Unused buckets are cleaned up after 10 minutes of inactivity
+
+### Graceful Backpressure
+
+When a request exceeds the instantaneous rate limit but is within `max_wait_ms`:
+1. Request is queued (not rejected)
+2. Waits for token availability (up to `max_wait_ms`)
+3. Proceeds if token becomes available within timeout
+4. Returns HTTP 429 if timeout exceeded
+
+This provides smoother handling of bursty traffic while still enforcing limits.
+
+---
+
+## Request Size Limiting
+
+All requests are subject to `MAX_REQUEST_SIZE` (default: 10 MB). The middleware uses `http.MaxBytesReader` which enforces the limit at the stream level — the entire request body is never buffered beyond this limit.
+
+Exceeded limits return HTTP 413 (Payload Too Large).
+
+---
+
+## CORS (Cross-Origin Resource Sharing)
+
+Cross-Origin Resource Sharing is controlled by the `CORS_ORIGINS` environment variable (default: `http://localhost:5173,http://localhost:8081`). Only origins in this list are allowed to make browser requests.
+
+The middleware:
+- Checks the `Origin` header against the allowlist
+- Sets `Access-Control-Allow-Origin` only for matching origins
+- Sets `Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS`
+- Sets `Access-Control-Allow-Headers: Content-Type, Authorization`
+- Sets `Access-Control-Allow-Credentials: true`
+- Sets `Access-Control-Max-Age: 86400` (24-hour preflight cache)
+- Handles `OPTIONS` preflight requests with `204 No Content`
+
+---
+
+## Security Headers
+
+All HTTP responses include standard security headers (set globally via middleware):
+
+| Header | Value | Purpose |
+|--------|-------|---------|
+| `X-Content-Type-Options` | `nosniff` | Prevents MIME type sniffing |
+| `X-Frame-Options` | `DENY` | Prevents clickjacking via iframes |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` | Controls referrer information sent with requests |
+| `Strict-Transport-Security` | `max-age=63072000; includeSubDomains; preload` | Enforces HTTPS connections (when TLS is active) |
+| `Content-Security-Policy` | `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'` | Prevents injection of unauthorized scripts and resources |
+
+---
+
+## Provider URL Validation (SSRF Prevention)
+
+The `ValidateProviderURL` function enforces multiple security checks to prevent SSRF (Server-Side Request Forgery):
+
+1. **HTTPS by default** — HTTP is only allowed if `ALLOW_HTTP_PROVIDERS=true`
+2. **Loopback block** — `localhost`, `127.0.0.1`, `::1` are rejected by default (prevents SSRF)
+3. **IP resolution check** — All resolved IPs are checked for loopback addresses (blocks DNS rebinding)
+4. **IPv6 loopback** — `::1` and IPv6-mapped loopback addresses are blocked
+5. **Allowed hosts** — Optional allowlist via `ALLOWED_PROVIDER_HOSTS`:
+   - Built-in provider hosts (`api.openai.com`, `api.nano-gpt.com`, `api.z.ai`, `api.deepseek.com`, `api.anthropic.com`, `ollama.com`, `opencode.ai`, `api.x.ai`, `generativelanguage.googleapis.com`, `api.cohere.com`, `api.cohere.ai`, `openrouter.ai`) are **always allowed** regardless of the allowlist
+   - Hosts explicitly listed in `ALLOWED_PROVIDER_HOSTS` bypass the loopback restriction — this is intentional to allow `localhost` for local Ollama or testing scenarios
+   - When `ALLOWED_PROVIDER_HOSTS` is empty (the default), any non-loopback HTTPS URL is accepted
+
+---
+
+## Environment Variables (Security-Related)
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `MASTER_KEY` | (required) | Base secret for Argon2id key derivation. Should be 32+ random bytes. Never log or commit. |
+| `ADMIN_TOKEN` | (auto-generated) | Admin API authentication token. Generated on first boot if not provided. |
+| `RATE_LIMIT_ENABLED` | `true` | Master kill-switch for all rate limiting. `false` removes middleware entirely. |
+| `RATE_LIMIT_IP_RPS` | `30` | Default requests per second for IP-based limiting. |
+| `RATE_LIMIT_IP_BURST` | `60` | Default burst size for IP-based limiting. |
+| `MAX_REQUEST_SIZE` | `10485760` | Maximum request body size (10MB). |
+| `CORS_ORIGINS` | `http://localhost:5173,http://localhost:8081` | Comma-separated list of allowed origins. |
+| `ALLOW_HTTP_PROVIDERS` | `false` | Allow HTTP (non-HTTPS) provider URLs. Enable only for local development. |
+| `ALLOWED_PROVIDER_HOSTS` | (empty) | Comma-separated allowlist of provider hostnames. Empty = all non-loopback HTTPS allowed. |
+| `TRUSTED_PROXIES` | (empty) | CIDR list of trusted proxy IPs. Required for X-Forwarded-For header validation. |
+| `DATA_DIR` | `./data` | Directory for admin token storage. Must have restricted permissions. |
+
+---
+
+## Security Best Practices
+
+### Deployment Checklist
+
+- [ ] Set `MASTER_KEY` to a cryptographically random value (32+ bytes)
+- [ ] Store `MASTER_KEY` in environment or secrets manager — never in version control
+- [ ] Restrict `DATA_DIR` permissions to owner-only (0700)
+- [ ] Set `ADMIN_TOKEN` explicitly in production (don't rely on auto-generation)
+- [ ] Configure `CORS_ORIGINS` to match your frontend domain(s)
+- [ ] Set `TRUSTED_PROXIES` if running behind a load balancer or reverse proxy
+- [ ] Keep `RATE_LIMIT_ENABLED=true` in production
+- [ ] Monitor rate limit 429 responses for potential attacks
+- [ ] Use HTTPS for all provider URLs in production
+- [ ] Regularly rotate virtual keys and provider API keys
+- [ ] Review access logs for unusual patterns
+
+### Key Rotation
+
+**Provider API Keys:**
+1. Update the provider's encrypted key via admin API
+2. Old key is immediately invalidated (cache entry expires naturally)
+3. New key is encrypted with v2 scheme (per-provider salt)
+
+**Virtual Keys:**
+1. Delete the old virtual key via admin API
+2. Create a new virtual key
+3. Distribute new key to clients
+4. Old key hash is removed from database — immediate invalidation
+
+**Admin Token:**
+1. Stop the server
+2. Delete `<DATA_DIR>/admin-token`
+3. Restart server — new token generated and logged
+4. Update all clients with new token
+
+### Monitoring Recommendations
+
+- Alert on unusual 401/403 rates (potential brute-force)
+- Alert on rate limit 429 spikes (potential DoS)
+- Monitor provider key decryption failures (potential `MASTER_KEY` mismatch)
+- Track virtual key usage patterns for anomaly detection
+- Log admin API access (with key hashes, never plaintext tokens)
+
+---
+
+## Known Security Trade-offs
+
+### Decrypted Key Caching
+
+Provider API keys are cached in decrypted form for up to 10 minutes to avoid Argon2id computation overhead on every request. This is an intentional trade-off:
+
+- **Risk**: Decrypted keys exist in process memory
+- **Mitigation**: Short TTL (10 min), process isolation, memory protection
+- **Acceptable because**: Attacker with memory access has already compromised the host
+
+### Argon2id Parameters
+
+Argon2id parameters (t=1, m=8MB, p=4) are below RFC 9106 minimums (t=3, m=64MB):
+
+- **Rationale**: `MASTER_KEY` is a high-entropy random value (32+ bytes), not a user-chosen password
+- **Threat model**: Argon2id's primary defense is against low-entropy brute-force, which does not apply here
+- **Benefit**: Lower latency on every provider key decrypt (including per-request operations)
+
+---
+
+## Reporting Security Issues
+
+If you discover a security vulnerability, please report it privately before public disclosure. Include:
+- Description of the vulnerability
+- Steps to reproduce
+- Potential impact
+- Suggested fix (if any)
+
+---
+
+*Last updated: 2026-05-14*
+
+---
+
+## Related Documentation
+
+- [[Virtual Keys]] — Virtual key creation, hashing, and management
+- [[Privacy]] — Data handling, logging, and privacy guarantees
+- [[Request Logging]] — Request log structure and retention
