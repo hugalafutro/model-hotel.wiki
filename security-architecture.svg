@@ -16,8 +16,8 @@
     </marker>
   </defs>
 
-  <!-- Background -->
-  <rect width="900" height="1100" fill="#0a0f1a" rx="0"/>
+  <!-- Background (transparent) -->
+  <rect width="900" height="1100" fill="none" rx="0"/>
 
   <!-- Title -->
   <text x="450" y="45" text-anchor="middle" font-family="Inter, Segoe UI, Roboto, sans-serif" font-size="26" font-weight="600" fill="#f8fafc">Request Security Pipeline</text>
