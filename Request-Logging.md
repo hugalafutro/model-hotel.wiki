@@ -20,6 +20,7 @@ The proxy records metadata only - **never the prompt content or response text**.
 | `error_message` | TEXT | Error text on failure. Populated for upstream provider errors and proxy-internal errors (invalid model format, provider not found, etc.). Empty on success. |
 | `streaming` | BOOLEAN | Whether the request used SSE streaming |
 | `failover_attempt` | INT | Which attempt this was - `0` for the first try, incrementing with each failover |
+| `resolved_model_id` | TEXT | The actual upstream model ID used for the request (e.g. `openai/gpt-4o`). For hotel-routed requests, this differs from `model_id` which contains the requested `hotel/` name (e.g. `hotel/gpt-4o`). NULL for non-failover requests where the requested and resolved model are the same. |
 | `state` | TEXT | Request lifecycle state: `pending` → `streaming` → `completed` or `failed` |
 | `duration_ms` | DOUBLE PRECISION | End-to-end wall time (request start to response end) |
 | `latency_ms` | DOUBLE PRECISION | Provider response time only (`duration_ms - proxy_overhead_ms`) |
@@ -30,7 +31,7 @@ The proxy records metadata only - **never the prompt content or response text**.
 | `key_decrypt_ms` | DOUBLE PRECISION | Time decrypting provider API key (first call per 10-minute cache window; subsequent calls near-zero) |
 | `settings_read_ms` | DOUBLE PRECISION | Time reading runtime settings from cache (circuit breaker state, rate limits, etc.) |
 | `safe_dial_ms` | DOUBLE PRECISION | Provider DNS resolution time (measured by SafeDialer during dial to upstream) |
-| `ttft_ms` | DOUBLE PRECISION | Time to first token (streaming requests only) |
+| `ttft_ms` | DOUBLE PRECISION | Time to first token (streaming requests only). Measured by the TTFT probe that reads ahead to confirm the first data chunk before committing the stream. |
 | `tokens_per_second` | DOUBLE PRECISION | Streaming throughput (`completion_tokens / total_duration × 1000`) |
 | `tokens_prompt` | INT | Number of prompt tokens reported by the provider |
 | `tokens_completion` | INT | Number of completion tokens reported by the provider |
@@ -322,6 +323,7 @@ The entry is updated with:
 - `status_code` (from upstream)
 - `proxy_overhead_ms` and all breakdown fields (`parse_ms`, `model_lookup_ms`, etc.)
 - `ttft_ms` (time to first token)
+- `resolved_model_id` (actual upstream model ID, differs from `model_id` for hotel-routed requests)
 
 ### Phase 3: On Completion
 

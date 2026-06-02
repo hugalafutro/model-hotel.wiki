@@ -36,7 +36,11 @@ Environment variables are read once at server startup and cannot be changed at r
 | `MAX_REQUEST_SIZE` | int | `10485760` | Maximum request body size in bytes. Clamped to 1KB–100MB. Default is 10 MB. |
 | `CORS_ORIGINS` | string (comma-separated) | `http://localhost:5173,http://localhost:8081` | Comma-separated list of allowed CORS origins. Must include the scheme (e.g. `http://`). Wildcard `*` is explicitly rejected (incompatible with credentials=true). |
 | `ALLOWED_PROVIDER_HOSTS` | string (comma-separated) | (empty) | Comma-separated list of additional allowed provider hosts. Built-in provider hosts are **always** allowed regardless of this setting. Hosts listed here bypass loopback blocking, so `localhost` can be added for local Ollama. E.g. `localhost,api.example.com` |
-| `TRUSTED_PROXIES` | string (comma-separated CIDR) | (none) | Comma-separated list of CIDR ranges for correct client IP detection behind reverse proxies. Only needed when running behind nginx, Cloudflare, etc. E.g. `10.0.0.0/8,172.16.0.0/12` |
+| `TRUSTED_PROXIES` | string (comma-separated CIDR) | (none) | Comma-separated CIDR ranges for trusted reverse proxies (e.g. `10.0.0.0/8,172.16.0.0/12`). When set, `X-Forwarded-For` headers from these IPs are trusted for rate limiting and request logging. This controls **inbound** trust only; it is unrelated to outbound SSRF protection (see `KNOWN_PROXIES`). |
+| `KNOWN_PROXIES` | string (comma-separated CIDR) | (none) | Comma-separated CIDR ranges for internal LLM servers on private networks (e.g. `10.0.0.0/8,192.168.1.0/24`). IPs within these CIDRs bypass the SSRF protection (SafeDialer private-IP blocking) so the proxy can reach self-hosted providers like Ollama or KoboldCPP running on private subnets, while still blocking all other private/loopback addresses. Unlike `ALLOWED_PROVIDER_HOSTS` (which allows by hostname and bypasses all SSRF checks), this operates at the network/CIDR level and only bypasses the private-IP block. |
+| `WEBAUTHN_RP_ID` | string | (empty) | Relying Party ID for WebAuthn/FIDO2 passkey authentication (typically your domain, e.g. `example.com`). When empty, passkey login is disabled. When set, users can register and log in with passkeys (Touch ID, Windows Hello, YubiKey, etc.) alongside the admin token. |
+| `WEBAUTHN_RP_DISPLAY_NAME` | string | `Model Hotel` | Display name for the WebAuthn relying party, shown in the browser's passkey dialog. |
+| `WEBAUTHN_RP_ORIGINS` | string (comma-separated) | (falls back to `CORS_ORIGINS`) | Comma-separated list of allowed origins for WebAuthn registration/authentication (e.g. `https://example.com`). Falls back to `CORS_ORIGINS` if empty, then to `http://localhost:<port>`. |
 | `DATABASE_MAX_CONNS` | int | `25` | Maximum database connection pool size. Clamped to 1–1000. |
 | `DATABASE_MIN_CONNS` | int | `5` | Minimum database connection pool size. Clamped to 1–1000. Cannot exceed `DATABASE_MAX_CONNS`. |
 | `MODELSDEV_ENABLED` | bool | `true` | Enable loading models.dev catalogue at startup for model enrichment data. |
@@ -67,7 +71,11 @@ These correspond to the providers detected by `DetectProviderType` in `internal/
 - `ADMIN_TOKEN` is stored as a SHA-256 hash. Legacy plaintext tokens are automatically migrated to hashed format on first validation.
 - `RATE_LIMIT_ENABLED` is a **hard kill-switch** - when `false`, the rate-limiting middleware is always mounted but becomes a complete pass-through (no buckets, no headers, no 429s). The DB setting `rate_limit_enabled` has no effect when the env var is `false`.
 - `ALLOWED_PROVIDER_HOSTS` is primarily for permitting non-standard hosts (loopback addresses for Ollama, custom provider endpoints). Built-in provider hosts never need to be listed here.
-- `TRUSTED_PROXIES` is only needed when running behind a reverse proxy (e.g. nginx, Cloudflare). It controls which IPs are trusted to send `X-Forwarded-For` headers for accurate client IP logging and rate limiting.
+- `TRUSTED_PROXIES` controls which reverse proxies are trusted for inbound request metadata (`X-Forwarded-For`). `KNOWN_PROXIES` controls which private CIDRs are allowed for outbound connections to self-hosted LLM providers. They serve opposite directions and should not be confused.
+- `ALLOWED_PROVIDER_HOSTS` bypasses all SSRF protections (both URL validation and SafeDialer IP checks). Use it for specific hostnames.
+- `KNOWN_PROXIES` permits entire CIDR ranges but only bypasses the private-IP block in the SafeDialer (provider URL validation still applies). If your internal LLM server has a stable hostname, use `ALLOWED_PROVIDER_HOSTS`. If it sits on a subnet with dynamic hostnames, use `KNOWN_PROXIES`.
+- Self-hosted providers detected via port heuristics (KoboldCPP on 5001, LMStudio on 1234, local Ollama on 11434) are not in the built-in host allowlist; add them to `ALLOWED_PROVIDER_HOSTS` or `KNOWN_PROXIES` as needed.
+- `WEBAUTHN_RP_ID` is empty by default, meaning passkey login is disabled. Set it to your domain to enable FIDO2/WebAuthn passkey authentication. `WEBAUTHN_RP_ORIGINS` falls back to `CORS_ORIGINS` and then to `http://localhost:<port>`.
 - `DATABASE_MAX_CONNS` and `DATABASE_MIN_CONNS` are clamped to the range 1–1000. `DATABASE_MIN_CONNS` cannot exceed `DATABASE_MAX_CONNS`.
 - `CORS_ORIGINS` explicitly rejects `*` wildcard - it is incompatible with `credentials=true` (CORS spec forbids it) and would silently break auth.
 
@@ -106,6 +114,8 @@ These settings are stored in the `settings` table and can be changed at runtime 
 | `rate_limit_burst` | int | `20` | Maximum burst bucket size per virtual key. | 1–10000 |
 | `rate_limit_max_wait_ms` | int | `200` | Maximum wait time (ms) in the rate-limiter queue before rejecting with 429. Shared by both per-IP and per-key limiters. | 0–10000 |
 | `key_cache_ttl` | duration string | `10m` | Provider key decryption cache TTL. Controls how long decrypted provider API keys are held in memory before re-derivation. | (varies) |
+| `ttft_timeout` | duration string | `1m0s` | Time-to-first-token probe timeout for streaming requests. After the upstream responds 200, the proxy reads ahead to confirm the first token arrives before committing the stream to the client. If the provider fails to produce a token within this timeout, the request fails over to the next provider. Set to `0s` to disable (immediate stream commit). | `0s`, `30s`, `1m0s`, etc. |
+| `stream_stall_timeout` | duration string | `30s` | Maximum silence during streaming before the connection is terminated and the circuit breaker records a failure. After 50 chunks the effective timeout is multiplied by 3 to tolerate tool-call pauses and long reasoning chains. Set to `0s` to disable the watchdog. | `0s`, `10s`, `30s`, `1m0s`, etc. |
 
 ### Rate Limiting Details
 
@@ -346,10 +356,14 @@ MAX_REQUEST_SIZE=10485760
 CORS_ORIGINS=http://localhost:5173,http://localhost:8081
 ALLOWED_PROVIDER_HOSTS=
 TRUSTED_PROXIES=
+KNOWN_PROXIES=
 DATABASE_MAX_CONNS=25
 DATABASE_MIN_CONNS=5
 MODELSDEV_ENABLED=true
 DEBUG_LOG=false
+WEBAUTHN_RP_ID=
+WEBAUTHN_RP_DISPLAY_NAME=Model Hotel
+WEBAUTHN_RP_ORIGINS=
 ```
 
 ---
@@ -358,8 +372,8 @@ DEBUG_LOG=false
 
 | Category | Count | Runtime Changeable |
 |----------|-------|-------------------|
-| Environment Variables | 22 | No (restart required) |
-| Database Settings | 18 | Yes (via API/UI) |
+| Environment Variables | 26 | No (restart required) |
+| Database Settings | 20 | Yes (via API/UI) |
 | Frontend localStorage | 14 | Yes (client-side only) |
 
 **Key Architecture Points:**

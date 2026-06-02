@@ -547,6 +547,26 @@ This setting is configurable at runtime via the **Settings** UI or the admin API
 
 The request body is cached in the context at the start of the failover loop. This allows the body to be re-read for each retry without requiring the client to resend it. The cached body is used when building upstream requests for each failover attempt.
 
+#### TTFT Probe (Time-to-First-Token)
+
+For streaming requests, the proxy reads ahead to confirm the first token arrives before committing the stream to the client. This prevents the client from receiving a broken or partial stream from a provider that responded 200 but fails to produce content.
+
+- **Timeout**: Configurable via `ttft_timeout` setting (default: `1m0s`). If the provider fails to produce a token within this timeout, the request fails over to the next provider.
+- **Measurement**: The actual TTFT measured during the probe is stored in `logEntry.ttftMs` for request logging.
+- **Disable**: Set `ttft_timeout` to `0s` to disable the probe (immediate stream commit, backward-compatible behavior).
+
+#### Stall Watchdog
+
+Once streaming begins, a **stall watchdog** monitors for silence in the SSE stream:
+
+- **Timeout**: Configurable via `stream_stall_timeout` setting (default: `30s`). If no data arrives within this window, the connection is terminated and the circuit breaker records a failure.
+- **Progressive extension**: After 50 chunks, the effective stall timeout is multiplied by 3 (default: 30s × 3 = 90s) to tolerate tool-call pauses and long reasoning chains.
+- **Disable**: Set `stream_stall_timeout` to `0s` to disable the watchdog.
+
+#### resolved_model_id
+
+The `resolved_model_id` field in request logs records the actual upstream model ID used (e.g. `openai/gpt-4o`), which may differ from the requested `hotel/` name (e.g. `hotel/gpt-4o`). For non-hotel requests where the requested and resolved model are the same, this field is NULL.
+
 ### Failover Attempt Logging
 
 Each request produces **one `request_logs` row** containing the **final attempt's** data:
@@ -554,6 +574,7 @@ Each request produces **one `request_logs` row** containing the **final attempt'
 - **Intermediate failover attempts** are logged to **stdout only** (via `log.Printf`), not to the database
 - The final `request_logs` record includes the `failover_attempt` number indicating how many attempts were made (0-indexed)
 - A request that succeeds on the first try has `failover_attempt = 0`
+- The `resolved_model_id` field records the actual upstream model ID used
 
 This means the `request_logs` table always has exactly one row per incoming request, and the `failover_attempt` field tells you whether failover occurred and how many providers were tried before the final result.
 
@@ -685,6 +706,8 @@ These are treated as user-side cancellations rather than provider health issues.
 | `circuit_breaker_enabled` | bool | `true` | Global kill switch. When disabled, no circuit tracking occurs. |
 | `circuit_breaker_threshold` | int | `5` | Number of consecutive failures before a circuit opens. Only effective when value > 0. |
 | `circuit_breaker_cooldown` | duration | `60s` | How long an open circuit stays open before transitioning to half-open. |
+| `ttft_timeout` | duration | `1m0s` | Time-to-first-token probe timeout for streaming requests. Set to `0s` to disable. |
+| `stream_stall_timeout` | duration | `30s` | Maximum silence during streaming before termination. After 50 chunks, timeout is multiplied by 3. Set to `0s` to disable. |
 
 All three settings are runtime-configurable via the database and take effect immediately.
 

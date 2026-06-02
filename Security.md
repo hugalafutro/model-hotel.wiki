@@ -35,6 +35,7 @@ Model Hotel implements multiple layers of security to protect sensitive data and
 │      │ - Bearer token from Authorization header     │  │
 │      │ - SHA-256 hashed storage                     │  │
 │      │ - Constant-time comparison (crypto/subtle)   │  │
+│      │ - Fallback: WebAuthn session token (SHA-256) │  │
 │      │ - HTTP 401 on failure                        │  │
 │      └──────────────────────────────────────────────┘  │
 └────────────────────────────────────────────────────────┘
@@ -170,6 +171,46 @@ Authorization: Bearer <admin-token>
 
 The constant-time comparison prevents timing attacks that could leak information about the valid token.
 
+### WebAuthn/FIDO2 Passkey Authentication
+
+When `WEBAUTHN_RP_ID` is set, users can log in with FIDO2/WebAuthn passkeys (Touch ID, Windows Hello, YubiKey, etc.) as an alternative to the admin token. Passkey login is disabled by default.
+
+**Dual authentication middleware:** The `AuthMiddleware` in `internal/api/admin.go` checks both methods:
+1. **Admin token** (fast, in-memory) - checked first using the SHA-256 hash
+2. **WebAuthn session token** (DB-backed) - checked as fallback when `webauthnSessionMgr` is configured
+
+The admin token always works. The WebAuthn path is nil-safe: when `WEBAUTHN_RP_ID` is not set, `webauthnSessionMgr` is nil and the fallback is skipped entirely.
+
+**Session tokens:**
+- Generated using `crypto/rand` (32 bytes, hex-encoded)
+- SHA-256 hashed before database storage - the raw token is never persisted
+- 30-day TTL (hardcoded in `internal/webauthn/session.go`)
+- Constant-time comparison via `crypto/subtle.ConstantTimeCompare`
+- Tokens are revoked on credential deletion or explicit logout
+
+**WebAuthn routes:**
+
+| Route | Method | Auth | Description |
+|-------|--------|------|-------------|
+| `/api/webauthn/available` | GET | None (public) | Check if WebAuthn is enabled |
+| `/api/webauthn/login/start` | POST | IP rate-limited | Begin passkey login |
+| `/api/webauthn/login/finish` | POST | IP rate-limited | Complete passkey login, receive session token |
+| `/api/webauthn/register/start` | POST | Admin/session token | Begin credential registration |
+| `/api/webauthn/register/finish` | POST | Admin/session token | Complete credential registration |
+| `/api/webauthn/credentials` | GET | Admin/session token | List registered credentials |
+| `/api/webauthn/credentials/{id}` | PUT | Admin/session token | Rename a credential |
+| `/api/webauthn/credentials/{id}` | DELETE | Admin/session token | Delete a credential |
+| `/api/webauthn/logout` | POST | Admin/session token | Revoke the current session token |
+
+Login endpoints are IP rate-limited to prevent brute-force probing of passkeys. Registration and credential management require admin or session token auth.
+
+**SSE events:**
+
+| Event Type | When |
+|------------|------|
+| `webauthn.credential_registered` | A new passkey is registered |
+| `webauthn.credential_deleted` | A passkey is deleted |
+
 ### Proxy API Authentication (Virtual Keys)
 
 The proxy API requires a virtual key in the `Authorization` header:
@@ -292,6 +333,30 @@ The `ValidateProviderURL` function enforces multiple security checks to prevent 
 
 ---
 
+## SafeDialer (Runtime SSRF Protection)
+
+While `ValidateProviderURL` blocks dangerous URLs at configuration time, the **SafeDialer** in `internal/proxy/safe_dialer.go` provides runtime SSRF protection when the proxy makes outbound connections to providers.
+
+### How It Works
+
+1. **Resolve first, dial by IP**: The dialer first resolves the hostname to a list of IP addresses, then checks all IPs against blocked ranges (private, loopback, link-local, cloud-metadata). If all are blocked, the connection is refused.
+2. **DNS rebinding protection**: By resolving first and dialing by IP (not hostname), the dialer closes the TOCTOU gap where DNS could resolve to a different address between check and dial.
+3. **Redirect validation**: HTTP redirect targets are also validated - the redirect host's IPs are checked against the same blocked ranges.
+4. **Known bypass via `KNOWN_PROXIES`**: IPs within CIDRs listed in `KNOWN_PROXIES` bypass the private-IP block, allowing connections to internal LLM servers (e.g. self-hosted Ollama on 10.0.0.5:11434).
+5. **Host bypass via `ALLOWED_PROVIDER_HOSTS`**: Hostnames in `ALLOWED_PROVIDER_HOSTS` skip the SafeDialer IP checks entirely.
+
+### Blocked IP Ranges
+
+| Category | CIDR/Address | Reason |
+|----------|-------------|--------|
+| Unspecified | `0.0.0.0/8`, `::` | Unusable addresses |
+| Loopback | `127.0.0.0/8`, `::1` | Localhost |
+| Private | `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7` | Internal networks |
+| Link-local | `169.254.0.0/16`, `fe80::/10` | Link-local |
+| Cloud metadata | `169.254.169.254` | AWS/GCP/Azure metadata endpoint |
+
+---
+
 ## Environment Variables (Security-Related)
 
 | Variable | Default | Description |
@@ -305,7 +370,9 @@ The `ValidateProviderURL` function enforces multiple security checks to prevent 
 | `CORS_ORIGINS` | `http://localhost:5173,http://localhost:8081` | Comma-separated list of allowed origins. |
 | `ALLOW_HTTP_PROVIDERS` | `false` | Allow HTTP (non-HTTPS) provider URLs. Enable only for local development. |
 | `ALLOWED_PROVIDER_HOSTS` | (empty) | Comma-separated allowlist of provider hostnames. Empty = all non-loopback HTTPS allowed. |
-| `TRUSTED_PROXIES` | (empty) | CIDR list of trusted proxy IPs. Required for X-Forwarded-For header validation. |
+| `TRUSTED_PROXIES` | (empty) | CIDR list of trusted proxy IPs. Required for X-Forwarded-For header validation. Controls inbound trust only. |
+| `KNOWN_PROXIES` | (empty) | CIDR list of internal LLM server networks. Bypasses SafeDialer private-IP blocking for outbound connections. |
+| `WEBAUTHN_RP_ID` | (empty) | Relying Party ID for WebAuthn/FIDO2 passkey login. Empty = disabled. |
 | `DATA_DIR` | `./data` | Directory for admin token storage. Must have restricted permissions. |
 
 ---
@@ -320,6 +387,8 @@ The `ValidateProviderURL` function enforces multiple security checks to prevent 
 - [ ] Set `ADMIN_TOKEN` explicitly in production (don't rely on auto-generation)
 - [ ] Configure `CORS_ORIGINS` to match your frontend domain(s)
 - [ ] Set `TRUSTED_PROXIES` if running behind a load balancer or reverse proxy
+- [ ] Set `KNOWN_PROXIES` if using self-hosted LLM servers on private networks
+- [ ] Set `WEBAUTHN_RP_ID` to enable passkey authentication (leave empty to disable)
 - [ ] Keep `RATE_LIMIT_ENABLED=true` in production
 - [ ] Monitor rate limit 429 responses for potential attacks
 - [ ] Use HTTPS for all provider URLs in production
@@ -385,7 +454,7 @@ If you discover a security vulnerability, please report it privately before publ
 
 ---
 
-*Last updated: 2026-05-14*
+*Last updated: 2026-06-02*
 
 ---
 
