@@ -15,7 +15,8 @@ Environment variables are read once at server startup and cannot be changed at r
 | `MASTER_KEY` | string | - | Master encryption key for provider API keys. Used as input to Argon2id key derivation before AES-256-GCM encryption. **Must be strong and kept secret.** Rotating this key invalidates ALL encrypted provider API keys - they must be re-encrypted after rotation. Generate with `openssl rand -base64 32`. |
 | `POSTGRES_PASSWORD` | string | - | PostgreSQL password. Required if `DATABASE_URL` is not set. Used to construct the connection string from `POSTGRES_USER`, `POSTGRES_HOST`, and `POSTGRES_DB`. Generate with `openssl rand -hex 16`. |
 
-> **Note:** `DATABASE_URL` takes precedence over the `POSTGRES_*` components. If `DATABASE_URL` is set, the other PostgreSQL variables are ignored.
+> [!NOTE]
+> `DATABASE_URL` takes precedence over the `POSTGRES_*` components. If `DATABASE_URL` is set, the other PostgreSQL variables are ignored.
 
 ### Optional Variables
 
