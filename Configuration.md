@@ -173,7 +173,7 @@ User preferences are stored in `localStorage` (client-side only, never sent to t
 
 ### Settings Page Sections
 
-The Settings page has 8 collapsible sections:
+The Settings page has 11 collapsible sections:
 
 #### Model Discovery
 Backend settings: `discovery_interval`, `discovery_on_startup`, `discovery_on_provider_create`
@@ -208,16 +208,40 @@ Also includes purges for request logs and app logs.
 #### Rate Limiting
 Backend settings: `rate_limit_enabled`, `rate_limit_rps`, `rate_limit_burst`, `rate_limit_ip_enabled`, `rate_limit_ip_rps`, `rate_limit_ip_burst`, `rate_limit_max_wait_ms`
 
+#### Proxy
+Backend settings: `ttft_timeout`, `stream_stall_timeout`
+- **TTFT Timeout:** Duration string (default `1m0s`) - time-to-first-token probe timeout for streaming requests. Set to `0s` to disable.
+- **Stream Stall Timeout:** Duration string (default `30s`) - maximum silence during streaming before termination. After 50 chunks the effective timeout is multiplied by 3.
+
+#### Circuit Breaker & Failover
+Backend settings: `circuit_breaker_threshold`, `circuit_breaker_cooldown`, `circuit_breaker_half_open_requests`
+- **Failure Threshold:** Number of consecutive failures before circuit opens (default 5).
+- **Cooldown Duration:** Duration an open circuit stays open before transitioning to half-open (default `60s`).
+- **Half-Open Requests:** Number of test requests allowed in half-open state (default 1).
+
+#### Database Backup
+- **Backup:** Download a PostgreSQL dump of the database
+- **Restore:** Upload a previously downloaded backup file to restore
+
 ### Screenshots
 
 ![Settings UI](screenshots/settings.png)
-*Settings page - showing the 8 collapsible sections: Model Discovery, Appearance, Toast, Sidebar Quotas, Dashboard Refresh, Logging, Data Storage, and Rate Limiting.*
+*Settings page - showing the 11 collapsible sections: Model Discovery, Appearance, Toast, Sidebar Quotas, Dashboard Refresh, Logging, Data Storage, Proxy, Rate Limiting, Circuit Breaker & Failover, and Database Backup.*
 
 ![Settings Appearance](screenshots/settings_appearance.png)
 *Settings page - Appearance section expanded, showing UI Style cards (cyber-terminal, glassmorphism-lite), Theme toggle, and Accent Color picker.*
 
 ![Settings Rate Limiting](screenshots/settings_ratelimit_failover.png)
 *Settings page - Rate Limiting section expanded, showing the enable toggle, RPS selector, and Burst selector.*
+
+![Settings Proxy](screenshots/settings_proxy.png)
+*Settings page - Proxy section, showing TTFT Timeout and Stream Stall Timeout settings.*
+
+![Settings Circuit Breaker](screenshots/settings_circuit_breaker.png)
+*Settings page - Circuit Breaker & Failover section, showing cooldown, failure threshold, and half-open request settings.*
+
+![Settings Backup](screenshots/settings_backup.png)
+*Settings page - Database Backup section, showing backup and restore controls.*
 
 ---
 
