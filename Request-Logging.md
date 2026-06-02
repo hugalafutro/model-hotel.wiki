@@ -4,7 +4,10 @@ Every request that passes through the proxy is logged with detailed telemetry. T
 
 ## What Gets Logged
 
-The proxy records metadata only - **never the prompt content or response text**. All fields are written to the `request_logs` PostgreSQL table.
+> [!IMPORTANT]
+> The proxy records metadata only - **never the prompt content or response text**.
+
+All fields are written to the `request_logs` PostgreSQL table.
 
 ### Request Log Schema
 
