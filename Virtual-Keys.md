@@ -2,6 +2,16 @@
 
 Virtual keys are client-facing API keys that provide authenticated access to the `/v1/*` proxy endpoints. They enable per-client rate limiting, token usage tracking, and audit logging without exposing provider API keys.
 
+<p align="center">
+<img src="screenshots/virtual_keys.png" alt="Virtual Keys List" width="700"><br>
+<em>Virtual Keys page with name, preview, tokens used, last used timestamp, and delete button</em>
+</p>
+
+<p align="center">
+<img src="screenshots/createprivatekeymodal.png" alt="Create Key Dialog" width="500"><br>
+<em>Key creation dialog - the plaintext key is shown only once</em>
+</p>
+
 ## Overview
 
 ![Virtual Keys Auth Flow](virtual-keys-flow.svg)
@@ -86,32 +96,7 @@ func Hash(key string) string {
 
 ### Request Processing Pipeline
 
-```
-HTTP Request
-    │
-    ▼
-ProxyKeyMiddleware (internal/proxy/handler.go:176)
-    │
-    ├─► ParseBearerToken() → extract token from "Authorization: Bearer <token>"
-    │
-    ├─► virtualkey.Hash(token) → compute SHA-256
-    │
-    ├─► FindByKeyHash(keyHash) → database lookup
-    │       │
-    │       ├─► NOT FOUND → 401 Unauthorized
-    │       └─► FOUND → continue
-    │
-    ├─► Set context values:
-    │       • virtual_key_name
-    │       • virtual_key_id (UUID)
-    │       • virtual_key_hash
-    │       • virtual_key_rate_limit_rps
-    │       • virtual_key_rate_limit_burst
-    │
-    ├─► TouchLastUsed(keyHash) → async update (5s timeout, fire-and-forget)
-    │
-    └─► next.ServeHTTP() → continue to rate limiter → proxy handler
-```
+![Request Processing Pipeline](screenshots/request-processing-pipeline.svg)
 
 ### Middleware Implementation
 
@@ -497,40 +482,11 @@ console.log(response.choices[0].message.content);
 
 ### Creation
 
-```
-Admin Dashboard / API
-         │
-         ▼
-virtualkey.Generate() → "sk-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-         │
-         ▼
-virtualkey.Hash() → SHA-256 (64 hex chars)
-         │
-         ▼
-INSERT INTO virtual_keys (name, key_hash, key_preview, ...)
-         │
-         ▼
-Return plaintext key ONCE to user
-```
+![Key Lifecycle: Creation](screenshots/key-lifecycle-creation.svg)
 
 ### Authentication (Every Request)
 
-```
-HTTP Request with Bearer token
-         │
-         ▼
-Extract token from "Authorization: Bearer <token>"
-         │
-         ▼
-Compute SHA-256 hash
-         │
-         ▼
-SELECT * FROM virtual_keys WHERE key_hash = $1
-         │
-         ├── NOT FOUND → 401 Unauthorized
-         │
-         └── FOUND → Set context, continue to proxy
-```
+![Key Lifecycle: Authentication](screenshots/key-lifecycle-authentication.svg)
 
 ### Rotation
 
@@ -541,18 +497,7 @@ SELECT * FROM virtual_keys WHERE key_hash = $1
 
 ### Deletion
 
-```
-DELETE FROM virtual_keys WHERE id = $1
-         │
-         ▼
-Key hash removed from database
-         │
-         ▼
-Subsequent requests with old key → 401 Unauthorized
-         │
-         ▼
-Historical logs retain virtual_key_name for audit
-```
+![Key Lifecycle: Deletion](screenshots/key-lifecycle-deletion.svg)
 
 ## Security Properties
 
@@ -565,19 +510,6 @@ Historical logs retain virtual_key_name for audit
 | **Per-key tracking** | Token usage logged per virtual key |
 | **Rate limiting** | Independent token bucket per key |
 | **Audit trail** | Logs retain `virtual_key_name` after deletion |
-
-## UI Screenshots
-
-### Virtual Keys List
-
-![Virtual Keys List](screenshots/virtual_keys.png)
-*Virtual Keys page showing all keys with name, preview, tokens used, last used timestamp, and delete button*
-
-### Create Key Dialog
-
-![Create Key Dialog](screenshots/createprivatekeymodal.png)
-
-*Key creation dialog - the plaintext key is shown only once. Copy it immediately.*
 
 ## Troubleshooting
 

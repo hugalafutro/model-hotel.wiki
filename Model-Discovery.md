@@ -2,6 +2,16 @@
 
 Model discovery is the process by which Model Hotel learns about available models from configured providers. Discovery fetches model lists from provider APIs, enriches them with metadata from built-in catalogs and the models.dev community database, and upserts the results into the PostgreSQL database.
 
+<p align="center">
+<img src="screenshots/models.png" alt="Models Page" width="700"><br>
+<em>Model catalog with provider, pricing, context length, and enabled toggle columns</em>
+</p>
+
+<p align="center">
+<img src="screenshots/modeldetailsmodal.png" alt="Model Detail Panel" width="500"><br>
+<em>Model detail panel with configuration, pricing, capabilities, and test button</em>
+</p>
+
 ---
 
 ## Table of Contents
@@ -15,7 +25,6 @@ Model discovery is the process by which Model Hotel learns about available model
 - [Enabling/Disabling Models](#enablingdisabling-models)
 - [Model CRUD API](#model-crud-api)
 - [Model Caching](#model-caching)
-- [UI Screenshots](#ui-screenshots)
 
 ---
 
@@ -910,16 +919,6 @@ The cache is **invalidated on every write operation**:
 - `DisableMissingModels()` - Bulk disable
 
 This ensures cache consistency at the cost of cache hit rate during active discovery runs.
-
----
-
-## UI Screenshots
-
-![Models Page](screenshots/models.png)
-*Model catalog with provider, pricing, context length, and enabled toggle columns*
-
-![Model Detail Panel](screenshots/modeldetailsmodal.png)
-*Model detail slide-over panel with configuration, pricing, capabilities, and test button*
 
 ---
 

@@ -22,8 +22,6 @@ Model Hotel has two related but distinct routing concepts: **transparent failove
 
 ![Failover Request Flow](failover-flow.svg)
 
-*(For a text version of this diagram, see the [revision before SVG conversion](https://github.com/hugalafutro/model-hotel/wiki/Failover-and-Hotel-Routing/61d817ec4da7d6e8ae0ba2a9cce2e0f6b8e7c9c1).)*
-
 ---
 
 ## Database Schema
@@ -339,55 +337,7 @@ func (h *Handler) resolveHotelModel(ctx context.Context, displayModel string) ([
 
 The provider selection algorithm builds an ordered list of candidates from a failover group:
 
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│ INPUT: FailoverGroup with priority_order = [uuid1, uuid2, uuid3, uuid4]     │
-│        entry_enabled = {uuid1: true, uuid2: false, uuid3: true, uuid4: true}│
-└─────────────────────────────────────────────────────────────────────────────┘
-                                      │
-                                      ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│ STEP 1: Filter by entry_enabled                                             │
-│ Candidates: [uuid1, uuid3, uuid4]  (uuid2 skipped - disabled)               │
-└─────────────────────────────────────────────────────────────────────────────┘
-                                      │
-                                      ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│ STEP 2: Batch load models & providers                                       │
-│ - Load models: GetByIDs([uuid1, uuid3, uuid4])                              │
-│ - Load providers: GetByIDs([prov1, prov3, prov4])                           │
-└─────────────────────────────────────────────────────────────────────────────┘
-                                      │
-                                      ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│ STEP 3: Filter by enabled flags                                             │
-│ - Skip if model.enabled = false                                             │
-│ - Skip if provider.enabled = false                                          │
-│ Candidates after filter: [uuid1, uuid3]  (uuid4 skipped - provider disabled)│
-└─────────────────────────────────────────────────────────────────────────────┘
-                                      │
-                                      ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│ STEP 4: Filter by circuit breaker                                           │
-│ - Skip if circuitBreaker.IsOpen(providerID) = true                          │
-│ Candidates after filter: [uuid1]  (uuid3 skipped - circuit open)            │
-└─────────────────────────────────────────────────────────────────────────────┘
-                                      │
-                                      ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│ STEP 5: Decrypt API keys                                                    │
-│ - Decrypt each provider's encrypted_key (AES-256-GCM + Argon2id)            │
-│ - Skip if decryption fails (wrong MASTER_KEY)                               │
-│ Final candidates: [uuid1 with decrypted API key]                            │
-└─────────────────────────────────────────────────────────────────────────────┘
-                                      │
-                                      ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│ OUTPUT: []modelCandidate in priority order                                  │
-│ - If empty: return error "no available provider"                            │
-│ - If non-empty: pass to failover loop                                       │
-└─────────────────────────────────────────────────────────────────────────────┘
-```
+![Provider Selection Algorithm](screenshots/provider-selection-algorithm.svg)
 
 **Key Properties:**
 
@@ -555,9 +505,7 @@ The proxy includes a per-provider circuit breaker that prevents sending requests
 
 The circuit breaker operates as a three-state machine:
 
-![Circuit Breaker States](circuit-breaker-states.svg)
-
-*(For a text version of this diagram, see the [revision before SVG conversion](https://github.com/hugalafutro/model-hotel/wiki/Failover-and-Hotel-Routing/61d817ec4da7d6e8ae0ba2a9cce2e0f6b8e7c9c1).)*
+![Circuit Breaker States](screenshots/circuit-breaker-transitions.svg)
 
 ### Implementation
 
@@ -860,148 +808,11 @@ Returns all enabled models that can be added to failover groups.
 
 ### Complete Request Flow: `hotel/gpt-4o`
 
-```
-┌────────────┐
-│   CLIENT   │
-└─────┬──────┘
-      │ POST /v1/chat/completions
-      │ model: "hotel/gpt-4o"
-      ▼
-┌───────────────────────────────────────────────────────┐
-│          PROXY (internal/proxy/proxy.go)              │
-│  1. Parse request body                                │
-│  2. Detect "hotel/" prefix -> extract "gpt-4o"        │
-│  3. Call resolveHotelModel(ctx, "gpt-4o")             │
-└───────────────────────────────────────────────────────┘
-      │
-      ▼
-┌───────────────────────────────────────────────────────┐
-│       FAILOVER LOOKUP (internal/proxy/resolve.go)     │
-│  1. Check cache: GetCachedFailoverByModel("gpt-4o")   │
-│     - Cache hit (TTL: 5min) -> return cached group    │
-│     - Cache miss -> query DB                          │
-│  2. DB: SELECT * FROM model_failover_groups           │
-│     WHERE display_model='gpt-4o'                      │
-│  3. Validate: group_enabled = true                    │
-│  4. Validate: priority_order not empty                │
-└───────────────────────────────────────────────────────┘
-      │
-      │ FailoverGroup{
-      │   priority_order: [uuid1, uuid2, uuid3],
-      │   entry_enabled: {uuid1: true, uuid2: false}
-      │ }
-      ▼
-┌───────────────────────────────────────────────────────┐
-│     CANDIDATE SELECTION (internal/proxy/resolve.go)   │
-│  1. Filter by entry_enabled -> [uuid1, uuid3]         │
-│  2. Batch load models: GetByIDs([uuid1, uuid3])       │
-│  3. Batch load providers: GetByIDs([prov1, prov3])    │
-│  4. Filter: skip disabled models/providers            │
-│  5. Filter: skip circuit breaker open                 │
-│  6. Decrypt API keys via DecryptCached(...)           │
-│  7. Build candidates: []modelCandidate                │
-└───────────────────────────────────────────────────────┘
-      │
-      │ candidates = [
-      │   {model: m1, provider: p1, apiKey: "sk-..."},
-      │   {model: m3, provider: p3, apiKey: "sk-..."}
-      │ ]
-      ▼
-┌───────────────────────────────────────────────────────┐
-│         FAILOVER LOOP (internal/proxy/proxy.go)       │
-│  for attempt, candidate := range candidates {         │
-│                                                       │
-│    if attempt > 0 {                                   │
-│      backoff = failoverBackoff(100ms, 2s, attempt)    │
-│      time.After(backoff)                              │
-│    }                                                  │
-│                                                       │
-│    ┌────────────────────────────────────────────────┐ │
-│    │ ATTEMPT 0: candidate #1 (uuid1)                │ │
-│    │ - Build upstream POST /chat/completions        │ │
-│    │ - Set auth headers (Bearer or x-api-key)       │ │
-│    │ - Inject stream_options for streaming          │ │
-│    │ - Send with timeout (1m/10m)                   │ │
-│    │                                                │ │
-│    │ Response: HTTP 502 Bad Gateway                 │ │
-│    │                                                │ │
-│    │ shouldFailover(502) = true (5xx)               │ │
-│    │ hasMoreCandidates = true                       │ │
-│    │ -> Continue to next candidate                  │ │
-│    │                                                │ │
-│    │ Circuit breaker: RecordFailure(uuid1)          │ │
-│    │   consecutiveFails = 1, threshold = 5          │ │
-│    └────────────────────────────────────────────────┘ │
-│                                                       │
-│    ┌────────────────────────────────────────────────┐ │
-│    │ ATTEMPT 1: candidate #2 (uuid3)                │ │
-│    │ - Backoff: 100ms + jitter                      │ │
-│    │ - Build upstream request                       │ │
-│    │ - Send request                                 │ │
-│    │                                                │ │
-│    │ Response: HTTP 200 OK                          │ │
-│    │                                                │ │
-│    │ shouldFailover(200) = false                    │ │
-│    │ -> Dispatch to stream/non-stream handler       │ │
-│    │                                                │ │
-│    │ Circuit breaker: RecordSuccess(uuid3)          │ │
-│    │   consecutiveFails = 0 (reset)                 │ │
-│    └────────────────────────────────────────────────┘ │
-│                                                       │
-│    return (exit loop on success)                      │
-│  }                                                    │
-└───────────────────────────────────────────────────────┘
-      │
-      │ Response body streamed to client
-      ▼
-┌───────────────────────────┐
-│         CLIENT            │
-│       Receives:           │
-│      - HTTP 200           │
-│ - SSE stream + completion │
-│ - Usage: {prompt: 10,     │
-│     completion_tokens:50} │
-└───────────────────────────┘
-```
+![Complete Request Flow: hotel/gpt-4o](screenshots/complete-request-flow.svg)
 
 ### Circuit Breaker State Transitions
 
-```
-Provider A receives 5 consecutive failures:
-
-Attempt 0: 502 → RecordFailure → consecutiveFails=1 (Closed)
-Attempt 1: 503 → RecordFailure → consecutiveFails=2 (Closed)
-Attempt 2: 500 → RecordFailure → consecutiveFails=3 (Closed)
-Attempt 3: 502 → RecordFailure → consecutiveFails=4 (Closed)
-Attempt 4: 503 → RecordFailure → consecutiveFails=5 (Closed→Open)
-           ├─ State: Open
-           ├─ openedAt: now()
-           ├─ SSE event: circuit_breaker.open
-           └─ Next 60s: all requests skip this provider
-
-After 60s cooldown:
-
-Next request: IsOpen() checks time.Since(openedAt) >= 60s
-              ├─ Transition: Open→HalfOpen
-              ├─ halfOpenProbes = 0
-              ├─ SSE event: circuit_breaker.half-open
-              └─ Allow probe request through
-
-Probe succeeds (HTTP 200):
-
-              RecordSuccess → halfOpenProbes=1 >= HalfOpenMaxProbes(1)
-              ├─ Transition: HalfOpen→Closed
-              ├─ consecutiveFails = 0
-              ├─ halfOpenProbes = 0
-              └─ SSE event: circuit_breaker.closed
-
-Probe fails (HTTP 502):
-
-              RecordFailure → Transition: HalfOpen→Open
-              ├─ openedAt: now() (fresh cooldown)
-              ├─ consecutiveFails = threshold (5)
-              └─ SSE event: circuit_breaker.open
-```
+![Circuit Breaker State Transitions](screenshots/circuit-breaker-transitions.svg)
 
 ---
 

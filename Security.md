@@ -6,7 +6,7 @@ Model Hotel implements multiple layers of security to protect sensitive data and
 
 ![Security Architecture Overview](security-architecture.svg)
 
-*(For a text version of this diagram, see the [revision before SVG conversion](https://github.com/hugalafutro/model-hotel/wiki/Security/61d817ec4da7d6e8ae0ba2a9cce2e0f6b8e7c9c1).)*
+
 
 ---
 
