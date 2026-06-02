@@ -4,6 +4,7 @@ Model Hotel is designed with privacy as a core principle. The system operates as
 
 ## What Is Never Captured
 
+> [!IMPORTANT]
 > **Prompts and request content are never captured, logged, or inspected.**
 
 The proxy forwards requests to the provider exactly as received, without reading or modifying message contents. Only the `model` and `stream` fields are parsed from the request body for routing purposes.
