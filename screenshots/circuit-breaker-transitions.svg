@@ -48,8 +48,8 @@
   <text x="200" y="695" text-anchor="middle" fill="#94a3b8" font-size="10">Allow limited probe requests</text>
   <text x="200" y="715" text-anchor="middle" fill="#94a3b8" font-size="10">halfOpenProbes &lt; HalfOpenMaxProbes</text>
   <text x="200" y="735" text-anchor="middle" fill="#64748b" font-size="9">SSE: circuit_breaker.half-open</text>
-  <text x="200" y="760" fill="#4ade80" font-size="9">✓ Probe succeeds → Closed</text>
-  <text x="200" y="780" fill="#f87171" font-size="9">✗ Probe fails → Open (reset cooldown)</text>
+  <text x="80" y="760" fill="#4ade80" font-size="9">✓ Probe succeeds → Closed</text>
+  <text x="80" y="780" fill="#f87171" font-size="9">✗ Probe fails → Open (reset cooldown)</text>
 
   <!-- CLOSED → OPEN arrow (5 consecutive failures) -->
   <path d="M 340 180 L 480 180 L 480 330" fill="none" stroke="#f87171" stroke-width="2" marker-end="url(#arr-red)"/>
@@ -57,18 +57,18 @@
   <text x="545" y="248" text-anchor="middle" fill="#f87171" font-size="9" font-weight="600">5 consecutive failures</text>
 
   <!-- OPEN → HALF-OPEN arrow (60s cooldown) -->
-  <path d="M 400 520 L 200 520 L 200 630" fill="none" stroke="#eab308" stroke-width="2" marker-end="url(#arr-yel)"/>
-  <rect x="130" y="548" width="180" height="26" rx="4" fill="#1e293b" stroke="#eab308" stroke-width="0.5"/>
-  <text x="220" y="566" text-anchor="middle" fill="#fbbf24" font-size="9" font-weight="600">60s cooldown elapsed</text>
+  <path d="M 340 430 L 200 430 L 200 630" fill="none" stroke="#eab308" stroke-width="2" marker-end="url(#arr-yel)"/>
+  <rect x="130" y="398" width="180" height="26" rx="4" fill="#1e293b" stroke="#eab308" stroke-width="0.5"/>
+  <text x="220" y="416" text-anchor="middle" fill="#fbbf24" font-size="9" font-weight="600">60s cooldown elapsed</text>
 
   <!-- HALF-OPEN → CLOSED arrow (probe succeeds) -->
-  <path d="M 60 700 L 15 700 L 15 150 L 50 150" fill="none" stroke="#4ade80" stroke-width="2" marker-end="url(#arr-grn)"/>
-  <rect x="2" y="410" width="160" height="26" rx="4" fill="#1e293b" stroke="#10b981" stroke-width="0.5"/>
-  <text x="82" y="428" text-anchor="middle" fill="#4ade80" font-size="9" font-weight="600">Probe succeeds (200)</text>
+  <path d="M 60 760 L 15 760 L 15 150 L 50 150" fill="none" stroke="#4ade80" stroke-width="2" marker-end="url(#arr-grn)"/>
+  <rect x="2" y="560" width="160" height="26" rx="4" fill="#1e293b" stroke="#10b981" stroke-width="0.5"/>
+  <text x="82" y="578" text-anchor="middle" fill="#4ade80" font-size="9" font-weight="600">Probe succeeds (200)</text>
 
   <!-- HALF-OPEN → OPEN arrow (probe fails) -->
-  <path d="M 340 760 L 680 760 L 680 520 L 640 520" fill="none" stroke="#f87171" stroke-width="2" marker-end="url(#arr-red)"/>
-  <rect x="615" y="630" width="160" height="26" rx="4" fill="#1e293b" stroke="#f43f5e" stroke-width="0.5"/>
-  <text x="695" y="648" text-anchor="middle" fill="#f87171" font-size="9" font-weight="600">Probe fails (502)</text>
+  <path d="M 340 760 L 680 760 L 680 430 L 640 430" fill="none" stroke="#f87171" stroke-width="2" marker-end="url(#arr-red)"/>
+  <rect x="615" y="560" width="160" height="26" rx="4" fill="#1e293b" stroke="#f43f5e" stroke-width="0.5"/>
+  <text x="695" y="578" text-anchor="middle" fill="#f87171" font-size="9" font-weight="600">Probe fails (502)</text>
 
 </svg>
