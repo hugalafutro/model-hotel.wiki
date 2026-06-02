@@ -4,14 +4,7 @@ Virtual keys are client-facing API keys that provide authenticated access to the
 
 ## Overview
 
-```
-┌──────────┐   Virtual Key    ┌──────────┐  Provider API Key
-│  Client  │ ───────────────► │  Proxy   │ ─────────────────► Provider
-│          │                  │          │
-└──────────┘                  └──────────┘
-  (Bearer: sk-abc123...)       (Decrypts provider key
-                                  using MASTER_KEY)
-```
+![Virtual Keys Auth Flow](virtual-keys-flow.svg)
 
 1. Client includes a virtual key in the `Authorization: Bearer <virtual-key>` header
 2. Proxy hashes the key with SHA-256 and looks it up against the `virtual_keys` table (1 DB query)

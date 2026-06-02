@@ -4,82 +4,9 @@ Model Hotel implements multiple layers of security to protect sensitive data and
 
 ## Security Architecture Overview
 
-```
-┌─────────────────────────────────────────────────────────┐
-│                     Request Flow                        │
-└─────────────────────────────────────────────────────────┘
+![Security Architecture Overview](security-architecture.svg)
 
-                        Client Request
-                             │
-                             ▼
-┌────────────────────────────────────────────────────────┐
-│  1. IP Rate Limiter (DoS Protection)                   │
-│     - Token bucket per IP address                      │
-│     - Runs BEFORE authentication                       │
-│     - Configurable: 30 RPS default, 60 burst           │
-│     - Respects X-Forwarded-For behind trusted proxy    │
-└────────────────────────────────────────────────────────┘
-                             │
-                             ▼
-┌────────────────────────────────────────────────────────┐
-│  2. Request Size Limiting                              │
-│     - MAX_REQUEST_SIZE (default 10MB)                  │
-│     - Enforced via http.MaxBytesReader                 │
-└────────────────────────────────────────────────────────┘
-                             │
-                             ▼
-┌────────────────────────────────────────────────────────┐
-│  3a. Admin API Path (/api/*)                           │
-│      ┌──────────────────────────────────────────────┐  │
-│      │ Admin Token Validation                       │  │
-│      │ - Bearer token from Authorization header     │  │
-│      │ - SHA-256 hashed storage                     │  │
-│      │ - Constant-time comparison (crypto/subtle)   │  │
-│      │ - Fallback: WebAuthn session token (SHA-256) │  │
-│      │ - HTTP 401 on failure                        │  │
-│      └──────────────────────────────────────────────┘  │
-└────────────────────────────────────────────────────────┘
-                             │
-                             ▼
-┌────────────────────────────────────────────────────────┐
-│  3b. Proxy API Path (/v1/chat/completions)             │
-│      ┌──────────────────────────────────────────────┐  │
-│      │ Virtual Key Validation                       │  │
-│      │ - Bearer key (sk-...) from Auth header       │  │
-│      │ - SHA-256 hashed, DB lookup                  │  │
-│      │ - Last-used timestamp updated async          │  │
-│      │ - HTTP 401 on failure                        │  │
-│      └──────────────────────────────────────────────┘  │
-└────────────────────────────────────────────────────────┘
-                             │
-                             ▼
-┌────────────────────────────────────────────────────────┐
-│  4. Per-Key Rate Limiter (Usage Control)               │
-│     - Token bucket per virtual key hash                │
-│     - Configurable RPS/burst per key or global default │
-│     - Graceful backpressure (max_wait_ms)              │
-└────────────────────────────────────────────────────────┘
-                             │
-                             ▼
-┌────────────────────────────────────────────────────────┐
-│  5. CORS Middleware                                    │
-│     - Origin allowlist (CORS_ORIGINS)                  │
-│     - Preflight caching (24h)                          │
-│     - Credentials allowed                              │
-└────────────────────────────────────────────────────────┘
-                             │
-                             ▼
-┌────────────────────────────────────────────────────────┐
-│  6. Security Headers                                   │
-│     - X-Content-Type-Options: nosniff                  │
-│     - X-Frame-Options: DENY                            │
-│     - Referrer-Policy: strict-origin-when-cross-origin │
-│     - Strict-Transport-Security (when TLS active)      │
-└────────────────────────────────────────────────────────┘
-                             │
-                             ▼
-                       Target Handler
-```
+*(For a text version of this diagram, see the [revision before SVG conversion](https://github.com/hugalafutro/model-hotel/wiki/Security/61d817ec4da7d6e8ae0ba2a9cce2e0f6b8e7c9c1).)*
 
 ---
 

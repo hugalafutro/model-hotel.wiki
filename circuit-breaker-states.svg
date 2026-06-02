@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 500" font-family="'Segoe UI', system-ui, -apple-system, sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8"/>
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#f87171"/>
+    </marker>
+    <marker id="arr-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#4ade80"/>
+    </marker>
+    <marker id="arr-yellow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#facc15"/>
+    </marker>
+    <filter id="shadow" x="-2%" y="-2%" width="104%" height="104%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-opacity="0.15"/>
+    </filter>
+  </defs>
+
+  <!-- Background -->
+  <rect width="600" height="500" fill="#0f172a" rx="8"/>
+
+  <!-- Title -->
+  <text x="300" y="30" text-anchor="middle" fill="#e2e8f0" font-size="16" font-weight="700">Circuit Breaker State Machine</text>
+
+  <!-- CLOSED state (top-left) -->
+  <rect x="60" y="70" width="180" height="120" rx="12" fill="#1e293b" stroke="#4ade80" stroke-width="2" filter="url(#shadow)"/>
+  <rect x="60" y="70" width="180" height="30" rx="12" fill="#4ade80" opacity="0.2"/>
+  <text x="150" y="92" text-anchor="middle" fill="#4ade80" font-size="15" font-weight="700">CLOSED</text>
+  <text x="150" y="116" text-anchor="middle" fill="#cbd5e1" font-size="10">Normal operation</text>
+  <text x="150" y="132" text-anchor="middle" fill="#94a3b8" font-size="9">On success: reset counter</text>
+  <text x="150" y="148" text-anchor="middle" fill="#94a3b8" font-size="9">On failure: increment count</text>
+  <text x="150" y="164" text-anchor="middle" fill="#94a3b8" font-size="9">Count ≥ 5 → Open</text>
+
+  <!-- OPEN state (top-right) -->
+  <rect x="360" y="70" width="180" height="120" rx="12" fill="#1e293b" stroke="#f87171" stroke-width="2" filter="url(#shadow)"/>
+  <rect x="360" y="70" width="180" height="30" rx="12" fill="#f87171" opacity="0.2"/>
+  <text x="450" y="92" text-anchor="middle" fill="#f87171" font-size="15" font-weight="700">OPEN</text>
+  <text x="450" y="116" text-anchor="middle" fill="#cbd5e1" font-size="10">Blocked</text>
+  <text x="450" y="132" text-anchor="middle" fill="#94a3b8" font-size="9">Block all requests</text>
+  <text x="450" y="148" text-anchor="middle" fill="#94a3b8" font-size="9">Start cooldown (60s)</text>
+  <text x="450" y="164" text-anchor="middle" fill="#94a3b8" font-size="9">Cooldown elapsed → HalfOpen</text>
+
+  <!-- HALF-OPEN state (bottom-center) -->
+  <rect x="210" y="310" width="180" height="120" rx="12" fill="#1e293b" stroke="#facc15" stroke-width="2" filter="url(#shadow)"/>
+  <rect x="210" y="310" width="180" height="30" rx="12" fill="#facc15" opacity="0.2"/>
+  <text x="300" y="332" text-anchor="middle" fill="#facc15" font-size="15" font-weight="700">HALF-OPEN</text>
+  <text x="300" y="356" text-anchor="middle" fill="#cbd5e1" font-size="10">Probing</text>
+  <text x="300" y="372" text-anchor="middle" fill="#94a3b8" font-size="9">Allow one probe request</text>
+  <text x="300" y="388" text-anchor="middle" fill="#94a3b8" font-size="9">Success → Closed</text>
+  <text x="300" y="404" text-anchor="middle" fill="#94a3b8" font-size="9">Failure → Open</text>
+
+  <!-- Arrow: Closed → Open (failure >= threshold) -->
+  <line x1="240" y1="105" x2="358" y2="105" stroke="#f87171" stroke-width="1.8" marker-end="url(#arr-red)"/>
+  <text x="299" y="98" text-anchor="middle" fill="#fca5a5" font-size="9" font-weight="600">failures ≥ threshold</text>
+
+  <!-- Arrow: Open → HalfOpen (cooldown elapsed) -->
+  <path d="M 420 190 L 420 260 Q 420 280 400 290 L 393 295" fill="none" stroke="#facc15" stroke-width="1.8" marker-end="url(#arr-yellow)"/>
+  <text x="438" y="244" fill="#fde68a" font-size="9" font-weight="600">cooldown</text>
+  <text x="438" y="256" fill="#fde68a" font-size="9" font-weight="600">elapsed</text>
+
+  <!-- Arrow: HalfOpen → Closed (probe success) -->
+  <path d="M 210 340 Q 170 340 160 300 L 140 200" fill="none" stroke="#4ade80" stroke-width="1.8" marker-end="url(#arr-green)"/>
+  <text x="132" y="280" fill="#86efac" font-size="9" font-weight="600" text-anchor="end">probe</text>
+  <text x="132" y="292" fill="#86efac" font-size="9" font-weight="600" text-anchor="end">success</text>
+
+  <!-- Arrow: HalfOpen → Open (probe failure) -->
+  <path d="M 390 340 Q 430 340 440 300 L 450 200" fill="none" stroke="#f87171" stroke-width="1.8" marker-end="url(#arr-red)"/>
+  <text x="468" y="280" fill="#fca5a5" font-size="9" font-weight="600">probe</text>
+  <text x="468" y="292" fill="#fca5a5" font-size="9" font-weight="600">failure</text>
+
+  <!-- SSE events legend -->
+  <rect x="60" y="445" width="480" height="40" rx="6" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+  <text x="80" y="468" fill="#64748b" font-size="9" font-weight="600">SSE EVENTS:</text>
+  <circle cx="180" cy="465" r="4" fill="#f87171"/>
+  <text x="190" y="468" fill="#94a3b8" font-size="9">circuit_breaker.open</text>
+  <circle cx="320" cy="465" r="4" fill="#4ade80"/>
+  <text x="330" y="468" fill="#94a3b8" font-size="9">circuit_breaker.closed</text>
+  <circle cx="460" cy="465" r="4" fill="#facc15"/>
+  <text x="470" y="468" fill="#94a3b8" font-size="9">half_open</text>
+</svg>
