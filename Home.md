@@ -54,13 +54,7 @@ See [[Development]] for local setup details.
 
 ## Architecture
 
-```
-Client Request → Middleware → Route Matching
-  ├── /v1/chat/completions → Proxy (virtual key auth, model resolution, failover)
-  ├── /api/*               → Admin API (CRUD, settings, stats)
-  ├── /api/chat/*          → Admin Chat Proxy (UI chat/arena)
-  └── /*                   → SPA (embedded React frontend)
-```
+![Architecture](screenshots/architecture-tree.svg)
 
 Core packages: `proxy/` (streaming, failover), `provider/` (discovery, encryption), `failover/` (circuit breaker, routing), `virtualkey/` (auth, rate limiting), `model/` (caching, CRUD). PostgreSQL backend with 32 migrations.
 
