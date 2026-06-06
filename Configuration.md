@@ -31,6 +31,7 @@ Environment variables are read once at server startup and cannot be changed at r
 | `DATA_DIR` | string | `./data` | Directory for persistent data (admin token file, etc.). In Docker, mounted to `/data`. |
 | `ADMIN_TOKEN` | string | (auto-generated) | Fixed admin token for API authentication. Auto-generated on first run if empty, displayed once in logs, then stored as SHA-256 hash in `<DATA_DIR>/admin-token`. Regenerate by deleting that file and restarting. Generate with `openssl rand -hex 16`. |
 | `ALLOW_HTTP_PROVIDERS` | bool | `false` | Allow HTTP (non-HTTPS) provider base URLs. Useful for local Ollama instances or testing with mock servers. |
+| `ALLOW_EMBED` | bool | `false` | Allow the UI to be embedded in iframes (e.g. workspace embedded browsers, Home Assistant). Removes `X-Frame-Options: DENY` and CSP `frame-ancestors 'none'` headers. **Warning:** enabling this allows any origin to embed the page. |
 | `RATE_LIMIT_ENABLED` | bool | `true` | **Hard kill-switch** for rate limiting. When `false`, the rate-limiting middleware is always mounted but becomes a complete pass-through (no buckets allocated, no headers, no 429 responses). Cannot be overridden at runtime. |
 | `RATE_LIMIT_IP_RPS` | float | `30` | Per-IP requests per second for the token bucket rate limiter. Clamped to 0–10000. |
 | `RATE_LIMIT_IP_BURST` | int | `60` | Per-IP maximum burst size for the token bucket. Clamped to 1–10000. |
@@ -272,7 +273,8 @@ environment:
   - POSTGRES_HOST=db
   - POSTGRES_DB=${POSTGRES_DB:-modelhotel}
   - ADMIN_TOKEN=${ADMIN_TOKEN:-}
-  - ALLOW_HTTP_PROVIDERS=false
+   - ALLOW_HTTP_PROVIDERS=false
+   - ALLOW_EMBED=false
   - DATA_DIR=/data
   - RATE_LIMIT_ENABLED=true
   - DEBUG_LOG=false
