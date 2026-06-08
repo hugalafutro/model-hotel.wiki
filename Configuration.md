@@ -93,6 +93,7 @@ These settings are stored in the `settings` table and can be changed at runtime 
 |--------|----------|-------------|
 | `GET` | `/api/settings` | Returns all settings as a JSON key-value map. Requires admin token auth. |
 | `PUT` | `/api/settings` | Updates one or more settings. Body: `{"key": "value", ...}`. Max 50 keys per request. Requires admin token auth. |
+| `DELETE` | `/api/settings` | Resets settings to their Go-side defaults by deleting them from the database. Body: `{"keys": ["key1", ...]}`. Empty `keys` array resets all settings. Returns the full updated settings map. Requires admin token auth. |
 
 ### Settings Reference
 
@@ -118,6 +119,51 @@ These settings are stored in the `settings` table and can be changed at runtime 
 | `key_cache_ttl` | duration string | `10m` | Provider key decryption cache TTL. Controls how long decrypted provider API keys are held in memory before re-derivation. | (varies) |
 | `ttft_timeout` | duration string | `1m0s` | Time-to-first-token probe timeout for streaming requests. After the upstream responds 200, the proxy reads ahead to confirm the first token arrives before committing the stream to the client. If the provider fails to produce a token within this timeout, the request fails over to the next provider. Set to `0s` to disable (immediate stream commit). | `0s`, `30s`, `1m0s`, etc. |
 | `stream_stall_timeout` | duration string | `30s` | Maximum silence during streaming before the connection is terminated and the circuit breaker records a failure. After 50 chunks the effective timeout is multiplied by 3 to tolerate tool-call pauses and long reasoning chains. Set to `0s` to disable the watchdog. | `0s`, `10s`, `30s`, `1m0s`, etc. |
+| `backup_enabled` | bool string | `false` | Enable periodic database backup with son/father/grandfather rotation. When enabled, backups are created at the configured interval and old backups are pruned. Enabling for the first time will prune any existing backups that fall outside the rotation tiers. | `true`, `false` |
+| `backup_interval` | duration string | `86400s` | Interval between automatic backups. Minimum 300s (5 minutes). | `3600s`, `86400s`, `604800s`, etc. |
+| `backup_son_retention` | int | `7` | Number of daily backups to keep (son tier). Keeps the most recent backup from each of the last N days. | 0–365 |
+| `backup_father_retention` | int | `4` | Number of weekly backups to keep (father tier). Keeps the most recent backup from each of the last N weeks, excluding sons. | 0–52 |
+| `backup_grandfather_retention` | int | `3` | Number of monthly backups to keep (grandfather tier). Keeps the most recent backup from each of the last N months, excluding sons and fathers. | 0–120 |
+
+### Reset to Defaults
+
+All database settings can be reset to their Go-side defaults via the **Reset to Defaults** feature in the Settings UI:
+
+- **Global reset** (header icon): Type "RESET" to confirm. Deletes all settings from the database.
+- **Section reset** (icon left of collapse toggle): Confirms via dialog. Resets only the settings in that section.
+- **Per-setting reset** (inline icon after label): Resets a single setting. No confirm dialog.
+
+Reset works by deleting the row from the `settings` table. The Go code then falls through to its hardcoded default value. The returned settings map reflects the post-reset state.
+
+#### Default Values Reference
+
+| Setting | Default |
+|---------|---------|
+| `discovery_interval` | `6h` |
+| `discovery_on_startup` | `true` |
+| `discovery_on_provider_create` | `true` |
+| `request_timeout` | `1m0s` |
+| `key_cache_ttl` | `10m0s` |
+| `ttft_timeout` | `1m0s` |
+| `stream_stall_timeout` | `30s` |
+| `rate_limit_enabled` | `true` |
+| `rate_limit_ip_enabled` | `true` |
+| `rate_limit_rps` | `10` |
+| `rate_limit_burst` | `20` |
+| `rate_limit_ip_rps` | `30` |
+| `rate_limit_ip_burst` | `60` |
+| `rate_limit_max_wait_ms` | `200` |
+| `circuit_breaker_enabled` | `true` |
+| `circuit_breaker_threshold` | `5` |
+| `circuit_breaker_cooldown` | `1m0s` |
+| `failover_on_rate_limit` | `true` |
+| `log_retention` | `0` |
+| `stale_request_timeout` | `30m0s` |
+| `backup_enabled` | `false` |
+| `backup_interval` | `86400s` |
+| `backup_son_retention` | `7` |
+| `backup_father_retention` | `4` |
+| `backup_grandfather_retention` | `3` |
 
 ### Rate Limiting Details
 
@@ -224,6 +270,17 @@ Backend settings: `circuit_breaker_threshold`, `circuit_breaker_cooldown`, `circ
 #### Database Backup
 - **Backup:** Download a PostgreSQL dump of the database
 - **Restore:** Upload a previously downloaded backup file to restore
+- **Periodic Backup:** Enable automatic scheduled backups with son/father/grandfather rotation (see backup settings above)
+
+##### Son/Father/Grandfather Rotation
+
+When periodic backup is enabled, backups are classified into three tiers:
+- **Son (daily):** Keeps the most recent backup from each of the last `backup_son_retention` days
+- **Father (weekly):** Keeps the most recent backup from each of the last `backup_father_retention` weeks (excluding those already kept as sons)
+- **Grandfather (monthly):** Keeps the most recent backup from each of the last `backup_grandfather_retention` months (excluding sons and fathers)
+- All other backups are **pruned** automatically
+
+When enabling periodic backup for the first time, a confirmation dialog shows which existing backups would be removed under the rotation scheme.
 
 ### Screenshots
 
@@ -401,7 +458,7 @@ WEBAUTHN_RP_ORIGINS=
 | Category | Count | Runtime Changeable |
 |----------|-------|-------------------|
 | Environment Variables | 26 | No (restart required) |
-| Database Settings | 20 | Yes (via API/UI) |
+| Database Settings | 25 | Yes (via API/UI) |
 | Frontend localStorage | 14 | Yes (client-side only) |
 
 **Key Architecture Points:**

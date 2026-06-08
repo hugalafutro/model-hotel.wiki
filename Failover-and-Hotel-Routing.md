@@ -86,6 +86,10 @@ CREATE TABLE providers (
 
 A **failover group** represents one logical model backed by multiple providers. When you request `hotel/gpt-4o`, the proxy looks up the failover group with `display_model = 'gpt-4o'` and tries providers in the configured priority order.
 
+### Bulk Provider Management
+
+The Failover Groups page includes a **Manage Providers** button (next to "New Group") that opens a modal listing all providers. Disabling a provider in this modal disables all model entries belonging to that provider across **all** failover groups (including custom groups). If disabling a provider causes all entries in a group to be disabled, the group itself is also disabled. A toast notification reports how many groups were affected.
+
 ### Group Lifecycle
 
 #### Creation

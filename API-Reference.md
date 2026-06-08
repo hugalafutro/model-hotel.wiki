@@ -752,6 +752,8 @@ Returns available models that can be added to failover groups.
 | `/api/backups` | POST | Create a new backup |
 | `/api/backups/{filename}` | GET | Download a backup file |
 | `/api/backups/{filename}` | DELETE | Delete a backup |
+| `/api/backups/prune-preview` | POST | Preview which backups would be pruned (dry run) |
+| `/api/backups/prune` | POST | Execute backup rotation and prune old backups |
 
 #### GET `/api/backups`
 
@@ -795,6 +797,30 @@ Downloads the backup file.
 #### DELETE `/api/backups/{filename}`
 
 **Response:** `204 No Content`
+
+#### POST `/api/backups/prune-preview`
+
+Preview which backups would be pruned under the son/father/grandfather rotation scheme. Non-destructive (dry run).
+
+**Response:**
+```json
+{
+  "son": [
+    {"filename": "backup_20260608_120000_0000.dump", "size_bytes": 1048576, "created_at": "2026-06-08T12:00:00Z"}
+  ],
+  "father": [],
+  "grandfather": [],
+  "prune": [
+    {"filename": "backup_20260301_120000_0000.dump", "size_bytes": 2097152, "created_at": "2026-03-01T12:00:00Z"}
+  ]
+}
+```
+
+#### POST `/api/backups/prune`
+
+Execute the son/father/grandfather rotation, deleting backups that fall outside the retention tiers. Returns the same classification as `prune-preview`.
+
+**Response:** Same structure as `prune-preview`, reflecting the state after pruning.
 
 ---
 
@@ -1062,8 +1088,9 @@ data: {"type":"discovery.complete","severity":"success","message":"Discovery com
 | `circuit_breaker.half-open` | `info` | Circuit breaker probing |
 | `circuit_breaker.closed` | `success` | Circuit breaker closed (recovered) |
 | `tokens.error` | `error` | Error counting tokens |
-| `backup.created` | `success` | Database backup created |
+| `backup.created` | `success` | Database backup created (manual or scheduled) |
 | `backup.deleted` | `info` | Backup deleted |
+| `backup.pruned` | `info` | Backup pruned by rotation |
 | `request.discovery.provider_starting` | `info` | Starting discovery for a provider |
 
 Heartbeat comments (`: heartbeat`) are sent every 30 seconds.

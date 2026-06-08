@@ -533,6 +533,8 @@ docker compose exec db pg_dump -U modelhotel modelhotel > backup.sql
 docker compose exec -T db psql -U modelhotel modelhotel < backup.sql
 ```
 
+The application also supports periodic backup with son/father/grandfather rotation via the Settings UI (Database Backup section). When enabled, backups are created automatically at a configurable interval and old backups are pruned according to daily/weekly/monthly retention tiers. See [Configuration](Configuration) for the full list of backup settings.
+
 ---
 
 **Last updated:** May 2026  
