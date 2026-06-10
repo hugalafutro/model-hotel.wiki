@@ -349,6 +349,7 @@ environment:
 | **Command** | `postgres -c log_min_error_statement=panic ...` | Quietened logging (errors only, no checkpoint logs) |
 | **Environment** | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Database credentials |
 | **Volumes** | `./.data/pgdata:/var/lib/postgresql/data` | Persistent database storage |
+| **Restart** | `unless-stopped` | Auto-restart on failure or daemon restart |
 | **Healthcheck** | `pg_isready -U ${POSTGRES_USER}` | Checks database readiness every 5s |
 
 ### Quick Start
