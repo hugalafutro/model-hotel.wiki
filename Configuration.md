@@ -35,7 +35,7 @@ Environment variables are read once at server startup and cannot be changed at r
 | `RATE_LIMIT_ENABLED` | bool | `true` | **Hard kill-switch** for rate limiting. When `false`, the rate-limiting middleware is always mounted but becomes a complete pass-through (no buckets allocated, no headers, no 429 responses). Cannot be overridden at runtime. |
 | `RATE_LIMIT_IP_RPS` | float | `30` | Per-IP requests per second for the token bucket rate limiter. Clamped to 0–10000. |
 | `RATE_LIMIT_IP_BURST` | int | `60` | Per-IP maximum burst size for the token bucket. Clamped to 1–10000. |
-| `MAX_REQUEST_SIZE` | int | `10485760` | Maximum request body size in bytes. Clamped to 1KB–100MB. Default is 10 MB. |
+| `MAX_REQUEST_SIZE` | int | `52428800` | Maximum request body size in bytes. Clamped to 1KB–100MB. Default is 50 MB, sized for multipart audio uploads to `/v1/audio/transcriptions` (OpenAI's audio file limit is 25 MB). |
 | `CORS_ORIGINS` | string (comma-separated) | `http://localhost:5173,http://localhost:8081` | Comma-separated list of allowed CORS origins. Must include the scheme (e.g. `http://`). Wildcard `*` is explicitly rejected (incompatible with credentials=true). |
 | `ALLOWED_PROVIDER_HOSTS` | string (comma-separated) | (empty) | Comma-separated list of additional allowed provider hosts. Built-in provider hosts are **always** allowed regardless of this setting. Hosts listed here bypass loopback blocking, so `localhost` can be added for local Ollama. E.g. `localhost,api.example.com` |
 | `TRUSTED_PROXIES` | string (comma-separated CIDR) | (none) | Comma-separated CIDR ranges for trusted reverse proxies (e.g. `10.0.0.0/8,172.16.0.0/12`). When set, `X-Forwarded-For` headers from these IPs are trusted for rate limiting and request logging. This controls **inbound** trust only; it is unrelated to outbound SSRF protection (see `KNOWN_PROXIES`). |
@@ -64,6 +64,8 @@ The following provider hosts are **always allowed** as provider `base_url` value
 - `api.cohere.com`
 - `api.cohere.ai`
 - `openrouter.ai`
+- `api.neuralwatt.com`
+- `neuralwatt.com`
 
 These correspond to the providers detected by `DetectProviderType` in `internal/provider/discovery.go`.
 
@@ -221,53 +223,33 @@ User preferences are stored in `localStorage` (client-side only, never sent to t
 
 ### Settings Page Sections
 
-The Settings page has 11 collapsible sections:
+The Settings page has 8 collapsible sections (in page order):
 
 #### Model Discovery
 Backend settings: `discovery_interval`, `discovery_on_startup`, `discovery_on_provider_create`
+
+#### Passkeys
+WebAuthn/FIDO2 credential management: register new passkeys, rename and delete existing ones. Registration is available only when `WEBAUTHN_RP_ID` is configured (see [Security](Security)).
 
 #### Appearance (localStorage only)
 - **UI Style:** `cyber-terminal`, `glassmorphism-lite` - stored in localStorage `uiStyle` (note: `clean-saas` is not available)
 - **Theme:** `dark` / `light` - stored in localStorage `theme`
 - **Accent Color:** 10 preset swatches + custom hex picker - stored in localStorage `accentColor`
+- **Toast Notifications:** 6-position visual picker (`toastPosition`) and 1s–15s auto-dismiss slider (`toastTimeout`)
 
 > **Note:** `theme`, `ui_style`, and `accent_color` are **not** in the backend `AllowedSettings` - they are localStorage-only and cannot be set via `PUT /api/settings`.
 
-#### Toast Notifications (localStorage only)
-- **Position:** 6-position visual picker - stored in localStorage `toastPosition`
-- **Auto-dismiss:** 1s–15s slider - stored in localStorage `timeout`
-
-#### Sidebar Quotas (localStorage only)
-- **Show Quotas Pill:** Toggle - stored in localStorage `sidebarQuotaDisabled` (inverted: `true` = hidden)
-- **Refresh Interval:** 1/2/5/10/15/30 minutes or Disabled - stored in localStorage `sidebarQuotaRefreshMin`
-
-#### Dashboard Refresh (localStorage only)
-- **Refresh Interval:** 10s/30s/1m/2m/5m/10m/Disabled - stored in localStorage `dashboardRefreshSec`
-
-#### Logging
-Backend settings: `log_retention`, `stale_request_timeout`
-Also includes purges for request logs and app logs.
-
-#### Data Storage (localStorage only)
+#### Data Storage & Logging
+Backend settings: `log_retention`, `stale_request_timeout`. Everything else is localStorage-only.
 - **Session Persistence:** Toggle for chat, arena, and conversation state across page reloads
 - **Arena History:** Save match history toggle, limit (10/25/50/100), clear button
 - **Cache & Resets:** Clear provider quota cache, reset dismissed error banners
-
-#### Rate Limiting
-Backend settings: `rate_limit_enabled`, `rate_limit_rps`, `rate_limit_burst`, `rate_limit_ip_enabled`, `rate_limit_ip_rps`, `rate_limit_ip_burst`, `rate_limit_max_wait_ms`
-
-#### Proxy
-Backend settings: `ttft_timeout`, `stream_stall_timeout`
-- **TTFT Timeout:** Duration string (default `1m0s`) - time-to-first-token probe timeout for streaming requests. Set to `0s` to disable.
-- **Stream Stall Timeout:** Duration string (default `30s`) - maximum silence during streaming before termination. After 50 chunks the effective timeout is multiplied by 3.
-
-#### Circuit Breaker & Failover
-Backend settings: `circuit_breaker_threshold`, `circuit_breaker_cooldown`, `circuit_breaker_half_open_requests`
-- **Failure Threshold:** Number of consecutive failures before circuit opens (default 5).
-- **Cooldown Duration:** Duration an open circuit stays open before transitioning to half-open (default `60s`).
-- **Half-Open Requests:** Number of test requests allowed in half-open state (default 1).
+- **Sidebar Quotas:** Show/hide the quotas pill (`sidebarQuotaDisabled`, inverted) and refresh interval (`sidebarQuotaRefreshMin`)
+- **Dashboard Refresh:** Interval 10s/30s/1m/2m/5m/10m/Disabled (`dashboardRefreshSec`)
+- **Logging:** Retention and stale-request timeout, plus purge actions for request logs and app logs
 
 #### Database Backup
+Backend settings: `backup_enabled`, `backup_interval`, `backup_son_retention`, `backup_father_retention`, `backup_grandfather_retention`
 - **Backup:** Download a PostgreSQL dump of the database
 - **Restore:** Upload a previously downloaded backup file to restore
 - **Periodic Backup:** Enable automatic scheduled backups with son/father/grandfather rotation (see backup settings above)
@@ -282,10 +264,24 @@ When periodic backup is enabled, backups are classified into three tiers:
 
 When enabling periodic backup for the first time, a confirmation dialog shows which existing backups would be removed under the rotation scheme.
 
+#### Rate Limiting
+Backend settings: `rate_limit_enabled`, `rate_limit_rps`, `rate_limit_burst`, `rate_limit_ip_enabled`, `rate_limit_ip_rps`, `rate_limit_ip_burst`, `rate_limit_max_wait_ms`
+
+#### Circuit Breaker & Failover
+Backend settings: `circuit_breaker_enabled`, `circuit_breaker_threshold`, `circuit_breaker_cooldown`, `failover_on_rate_limit`
+- **Failure Threshold:** Number of consecutive failures before circuit opens (default 5).
+- **Cooldown Duration:** Duration an open circuit stays open before transitioning to half-open (default `60s`).
+- The number of half-open probe successes needed to close the circuit is fixed in code (`HalfOpenMaxProbes`, default 1) and is **not** a runtime setting.
+
+#### Proxy
+Backend settings: `ttft_timeout`, `stream_stall_timeout`
+- **TTFT Timeout:** Duration string (default `1m0s`) - time-to-first-token probe timeout for streaming requests. Set to `0s` to disable.
+- **Stream Stall Timeout:** Duration string (default `30s`) - maximum silence during streaming before termination. After 50 chunks the effective timeout is multiplied by 3.
+
 ### Screenshots
 
 ![Settings UI](screenshots/settings.png)
-*Settings page - showing the 11 collapsible sections: Model Discovery, Appearance, Toast, Sidebar Quotas, Dashboard Refresh, Logging, Data Storage, Proxy, Rate Limiting, Circuit Breaker & Failover, and Database Backup.*
+*Settings page - showing the 8 collapsible sections: Model Discovery, Passkeys, Appearance, Data Storage & Logging, Database Backup, Rate Limiting, Circuit Breaker & Failover, and Proxy.*
 
 ![Settings Appearance](screenshots/settings_appearance.png)
 *Settings page - Appearance section expanded, showing UI Style cards (cyber-terminal, glassmorphism-lite), Theme toggle, and Accent Color picker.*
@@ -314,11 +310,12 @@ The `docker-compose.yml` sets up the following services:
 
 | Configuration | Value | Description |
 |---------------|-------|-------------|
-| **Build** | `.` | Builds from the root `Dockerfile` |
+| **Build** | `.` (arg `VERSION`) | Builds from the root `Dockerfile`; prebuilt `ghcr.io`/Docker Hub images can be used instead (commented alternatives in the file) |
 | **Ports** | `${HOST_PORT:-8081}:8080` | Maps host port (default 8081) to container port 8080 |
 | **Environment** | See below | Environment variables passed to the container |
 | **Volumes** | `./.data:/data` | Persistent data storage (admin token, etc.) |
 | **Volumes** | `/var/run/docker.sock:/var/run/docker.sock:ro` *(commented out by default)* | Read-only Docker socket access for container stats in sidebar |
+| **Restart** | `unless-stopped` | Auto-restart on failure or daemon restart |
 | **Depends on** | `db` (healthy) | Waits for PostgreSQL to be ready |
 
 **Environment variables (docker-compose.yml):**
@@ -330,13 +327,17 @@ environment:
   - POSTGRES_HOST=db
   - POSTGRES_DB=${POSTGRES_DB:-modelhotel}
   - ADMIN_TOKEN=${ADMIN_TOKEN:-}
-   - ALLOW_HTTP_PROVIDERS=false
-   - ALLOW_EMBED=false
+  - ALLOW_HTTP_PROVIDERS=false
+  - ALLOW_EMBED=false
   - DATA_DIR=/data
   - RATE_LIMIT_ENABLED=true
   - DEBUG_LOG=false
   - CORS_ORIGINS=http://localhost:5173,http://localhost:${HOST_PORT:-8081}
+  - WEBAUTHN_RP_ID=${WEBAUTHN_RP_ID:-}
+  - WEBAUTHN_RP_ORIGINS=${WEBAUTHN_RP_ORIGINS:-}
   - ALLOWED_PROVIDER_HOSTS=
+  - TRUSTED_PROXIES=
+  - KNOWN_PROXIES=
 ```
 
 #### `db` - PostgreSQL 16
@@ -344,7 +345,8 @@ environment:
 | Configuration | Value | Description |
 |---------------|-------|-------------|
 | **Image** | `postgres:16-alpine` | PostgreSQL 16 on Alpine Linux |
-| **Ports** | `5432:5432` | Exposed for local development |
+| **Ports** | (none) | Not exposed to the host - reachable only from the `app` container on the compose network |
+| **Command** | `postgres -c log_min_error_statement=panic ...` | Quietened logging (errors only, no checkpoint logs) |
 | **Environment** | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Database credentials |
 | **Volumes** | `./.data/pgdata:/var/lib/postgresql/data` | Persistent database storage |
 | **Healthcheck** | `pg_isready -U ${POSTGRES_USER}` | Checks database readiness every 5s |
@@ -377,20 +379,20 @@ You can also set a fixed admin token via the `ADMIN_TOKEN` environment variable 
 The `Dockerfile` uses a multi-stage build:
 
 ### Stage 1: Frontend Build
-- **Base:** `node:20-alpine`
+- **Base:** `node:26-alpine`
 - **Package manager:** pnpm (via corepack)
 - **Working directory:** `/app/web`
 - **Build command:** `pnpm run build`
 - **Output:** `dist/` directory (embedded in backend)
 
 ### Stage 2: Backend Build
-- **Base:** `golang:1.25-alpine`
+- **Base:** `golang:1.26-alpine`
 - **Working directory:** `/app`
 - **Build command:** `go build -o server ./cmd/server/`
 - **Embeds:** Frontend `dist/` into `cmd/server/static/`
 
 ### Stage 3: Final Runtime Image
-- **Base:** `alpine:latest`
+- **Base:** `alpine:3.23`
 - **Dependencies:** `ca-certificates`, `postgresql-client`
 - **Working directory:** `/app`
 - **Binary:** `./server`
@@ -412,32 +414,36 @@ The `Dockerfile` uses a multi-stage build:
 
 ### `.env.example`
 
-Template file showing all available environment variables:
+Template file showing the most common environment variables:
 
 ```bash
-# Required: Generate strong secrets before deploying
+# Required: Generate strong secrets before deploying.
+#   MASTER_KEY:        openssl rand -base64 32
+#   ADMIN_TOKEN:       openssl rand -hex 16
+#   POSTGRES_PASSWORD: openssl rand -hex 16
+# ⚠️  Rotating MASTER_KEY invalidates ALL encrypted provider API keys.
+
 MASTER_KEY=
 POSTGRES_PASSWORD=
 
-# PostgreSQL (used if DATABASE_URL not set)
+# PostgreSQL (DATABASE_URL is auto-constructed from these; set it only to override)
 POSTGRES_USER=modelhotel
 POSTGRES_HOST=db
 POSTGRES_DB=modelhotel
 
 # Server configuration
 PORT=:8080
-HOST_PORT=8081  # Docker Compose only - not read by the Go application
-# DISCOVERY_INTERVAL=30m  # DB setting only - set via PUT /api/settings, not read from env
+HOST_PORT=8081
+DISCOVERY_INTERVAL=30m
 DATA_DIR=./data
 ADMIN_TOKEN=
 
 # Feature flags
 ALLOW_HTTP_PROVIDERS=false
-ALLOW_EMBED=false
 RATE_LIMIT_ENABLED=true
 RATE_LIMIT_IP_RPS=30
 RATE_LIMIT_IP_BURST=60
-MAX_REQUEST_SIZE=10485760
+MAX_REQUEST_SIZE=52428800
 CORS_ORIGINS=http://localhost:5173,http://localhost:8081
 ALLOWED_PROVIDER_HOSTS=
 TRUSTED_PROXIES=
@@ -446,10 +452,9 @@ DATABASE_MAX_CONNS=25
 DATABASE_MIN_CONNS=5
 MODELSDEV_ENABLED=true
 DEBUG_LOG=false
-WEBAUTHN_RP_ID=
-WEBAUTHN_RP_DISPLAY_NAME=Model Hotel
-WEBAUTHN_RP_ORIGINS=
 ```
+
+> **Notes:** `DISCOVERY_INTERVAL` appears in the template for historical reasons but is a **DB setting** - it is not read from the environment (set it via `PUT /api/settings` or the Settings UI). `ALLOW_EMBED` and the `WEBAUTHN_*` variables are not in the template but are read from the environment (see the tables above).
 
 ---
 
@@ -457,9 +462,9 @@ WEBAUTHN_RP_ORIGINS=
 
 | Category | Count | Runtime Changeable |
 |----------|-------|-------------------|
-| Environment Variables | 26 | No (restart required) |
+| Environment Variables | 27 | No (restart required) |
 | Database Settings | 25 | Yes (via API/UI) |
-| Frontend localStorage | 14 | Yes (client-side only) |
+| Frontend localStorage | 15 | Yes (client-side only) |
 
 **Key Architecture Points:**
 

@@ -4,7 +4,7 @@ Model Hotel exposes three API surfaces: the **Proxy API** (OpenAI-compatible, fo
 
 ## Proxy API (`/v1/*`)
 
-OpenAI-compatible endpoints that require a virtual key. Only two endpoints are exposed - this is intentional: Model Hotel is a proxy, not a full API gateway.
+OpenAI-compatible endpoints that require a virtual key. The proxy covers chat completions plus the multimodal OpenAI API surface (embeddings, images, audio); everything else (fine-tuning, files, assistants, batches) is intentionally out of scope: Model Hotel is a proxy, not a full API gateway.
 
 ### Authentication
 
@@ -20,6 +20,15 @@ Virtual keys use the `sk-` prefix (e.g. `sk-a1b2c3d4e5f6a7b8`). Keys are created
 |----------|--------|------|-------------|
 | `/v1/models` | GET | Virtual Key | List available models (OpenAI-compatible format) |
 | `/v1/chat/completions` | POST | Virtual Key | Chat completion (streaming and non-streaming) |
+| `/v1/embeddings` | POST | Virtual Key | Embeddings (JSON pass-through) |
+| `/v1/images/generations` | POST | Virtual Key | Image generation (JSON; SSE streaming via `partial_images`) |
+| `/v1/images/edits` | POST | Virtual Key | Image edits (multipart upload) |
+| `/v1/images/variations` | POST | Virtual Key | Image variations (multipart upload) |
+| `/v1/audio/speech` | POST | Virtual Key | Text-to-speech (binary audio response; SSE via `stream_format`) |
+| `/v1/audio/transcriptions` | POST | Virtual Key | Speech-to-text (multipart upload) |
+| `/v1/audio/translations` | POST | Virtual Key | Speech translation to English (multipart upload) |
+
+All endpoints share the same model routing (`hotel/<model>` failover or `<provider>/<model>` direct), virtual-key authentication, `allowed_providers` access control, rate limiting, circuit breaker, and request logging. See [Multimodal Endpoints](#multimodal-endpoints) below.
 
 ### GET `/v1/models`
 
@@ -84,6 +93,62 @@ data: {"id":"chatcmpl-123","object":"chat.completion.chunk","created":1234567890
 
 data: [DONE]
 ```
+
+### Multimodal Endpoints
+
+The multimodal endpoints are **transparent pass-through**: the request is forwarded to the resolved provider with only the `model` field rewritten to the upstream model ID, and the provider's response is returned verbatim (JSON, SSE stream, or binary audio). The proxy extracts token counts from the `usage` object for metering; request and response **content is never inspected or logged** (see [Privacy](Privacy)).
+
+Failover applies the same way as chat: with `hotel/<model>` routing, an upstream 5xx/429/401/403/404 moves to the next provider in the group. Failover happens only before any response byte has been forwarded; once a binary or SSE stream starts, the proxy is committed to that provider.
+
+#### POST `/v1/embeddings`
+
+```bash
+curl -X POST http://localhost:8081/v1/embeddings \
+  -H "Authorization: Bearer $PROXY_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model": "OpenAI/text-embedding-3-small", "input": ["Hello!", "World"]}'
+```
+
+Standard OpenAI body (`input`, `dimensions`, `encoding_format`); response is the provider's embeddings list with `usage.prompt_tokens` metered.
+
+#### POST `/v1/images/generations`
+
+```bash
+curl -X POST http://localhost:8081/v1/images/generations \
+  -H "Authorization: Bearer $PROXY_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model": "OpenAI/gpt-image-1", "prompt": "a hotel for AI models", "size": "1024x1024"}'
+```
+
+All provider parameters (`n`, `size`, `quality`, `response_format`, `style`, `output_format`, `partial_images`, `stream`) pass through untouched. Streaming partial images (SSE) are forwarded verbatim.
+
+#### POST `/v1/images/edits` and `/v1/images/variations`
+
+`multipart/form-data` with `image` file(s), `model`, and the provider's other form fields. The proxy parses the form once to read `model`, then rebuilds it per failover candidate with the resolved model ID; file bytes are forwarded unmodified.
+
+#### POST `/v1/audio/speech`
+
+```bash
+curl -X POST http://localhost:8081/v1/audio/speech \
+  -H "Authorization: Bearer $PROXY_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model": "OpenAI/gpt-4o-mini-tts", "input": "Welcome to Model Hotel", "voice": "alloy"}' \
+  --output speech.mp3
+```
+
+The response is the provider's raw binary audio (Content-Type passed through, e.g. `audio/mpeg`), streamed with no buffering. `stream_format: "sse"` responses stream through as SSE.
+
+#### POST `/v1/audio/transcriptions` and `/v1/audio/translations`
+
+```bash
+curl -X POST http://localhost:8081/v1/audio/transcriptions \
+  -H "Authorization: Bearer $PROXY_KEY" \
+  -F model="OpenAI/whisper-1" -F file=@speech.mp3
+```
+
+`multipart/form-data` with `file` and `model` (plus optional `language`, `response_format`, `temperature`, etc.). Returns the provider's JSON (`{"text": ...}`) or alternate `response_format` output verbatim.
+
+> **Upload size:** request bodies are capped by the `MAX_REQUEST_SIZE` environment variable (default 50MB, which accommodates OpenAI's 25MB audio limit plus multipart overhead). See [Configuration](Configuration).
 
 ### Rate Limiting
 
@@ -196,6 +261,7 @@ Returns usage/quota information for supported providers.
 - `zai-coding` (Z.AI)
 - `nanogpt` (Nano-GPT)
 - `openrouter` (OpenRouter - returns key balance)
+- `neuralwatt` (NeuralWatt - returns quota; 404 from the upstream quota endpoint means a free-tier key and yields no data)
 
 **Response (Z.AI example):**
 ```json
@@ -278,6 +344,7 @@ Refreshes quota/balance information for all providers that support it.
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/api/models` | GET | List all models (optional `?provider_id=` filter) |
+| `/api/models/cursor` | GET | Cursor-paginated model listing (keyset pagination for large catalogs) |
 | `/api/models/{id}` | PATCH | Update model (enable/disable, edit metadata) |
 | `/api/models/{id}` | DELETE | Delete model permanently |
 | `/api/models/{id}/test` | POST | Test a model by sending a minimal prompt |
@@ -379,6 +446,7 @@ On error:
 | `/api/failover-groups` | POST | Create a failover group |
 | `/api/failover-groups/sync` | POST | Re-sync all groups with current discovery data |
 | `/api/failover-groups/candidates` | GET | List candidate models available for failover groups |
+| `/api/failover-groups/circuit-breaker-status` | GET | Current circuit breaker state per provider (cached briefly; `?detail=1` adds per-circuit detail) |
 | `/api/failover-groups/by-model/{model_uuid}` | GET | Find which failover group a model belongs to |
 | `/api/failover-groups/{id}` | GET | Get group details with priority order |
 | `/api/failover-groups/{id}` | PUT | Update priority order, enable/disable entries, rename |
@@ -542,7 +610,9 @@ Returns available models that can be added to failover groups.
     "last_used_at": "2024-01-01T00:00:00Z",
     "created_at": "2024-01-01T00:00:00Z",
     "rate_limit_rps": null,
-    "rate_limit_burst": null
+    "rate_limit_burst": null,
+    "allowed_providers": null,
+    "strip_reasoning": false
   }
 ]
 ```
@@ -556,7 +626,9 @@ Returns available models that can be added to failover groups.
 {
   "name": "Production Key",
   "rate_limit_rps": 10.0,
-  "rate_limit_burst": 20
+  "rate_limit_burst": 20,
+  "allowed_providers": ["provider-uuid-1", "provider-uuid-2"],
+  "strip_reasoning": false
 }
 ```
 
@@ -565,6 +637,8 @@ Returns available models that can be added to failover groups.
 | `name` | string | Yes | 1-100 characters, cannot be reserved names (`chat`, `arena`, `completions`, `admin`) |
 | `rate_limit_rps` | number | No | Requests per second (null = use global default) |
 | `rate_limit_burst` | integer | No | Burst capacity (null = use global default, must be >= 1 if set) |
+| `allowed_providers` | array of UUID strings | No | Restrict this key to the listed provider IDs (null = all providers accessible; an empty array is rejected) |
+| `strip_reasoning` | boolean | No | Strip `reasoning`/`reasoning_content` fields from streaming output for this key |
 
 **Response:** `201 Created`
 ```json
@@ -598,6 +672,8 @@ Returns available models that can be added to failover groups.
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/api/logs` | GET | Query request logs (with pagination, filtering, sorting) |
+| `/api/logs/cursor` | GET | Cursor-paginated request log listing (keyset pagination) |
+| `/api/logs/{id}` | GET | Get a single request log entry by ID |
 | `/api/logs/purge` | DELETE | Purge logs older than a specified period |
 
 > **Caching:** Responses are cached using a `globalLogsCache` keyed by the raw query string. The response includes an `X-Cache: HIT` or `X-Cache: MISS` header.
@@ -613,6 +689,7 @@ Returns available models that can be added to failover groups.
 | `model_id` | string | - | Filter by model ID (partial match) |
 | `provider_id` | UUID | - | Filter by provider UUID |
 | `status_code` | string | - | Filter by status code (`4xx`, `5xx`, or exact integer; `0` = no response) |
+| `endpoint_type` | string | - | Filter by endpoint family: `chat`, `embeddings`, `image`, `tts`, `stt` (unknown values are ignored) |
 | `from` | RFC3339 | - | Start timestamp |
 | `to` | RFC3339 | - | End timestamp |
 | `sort_by` | string | `time` | Sort column: `time`, `model`, `provider`, `status`, `tokens`, `tps`, `ttft`, `duration`, `overhead`, `key` |
@@ -632,16 +709,22 @@ Returns available models that can be added to failover groups.
       "latency_ms": 234.5,
       "duration_ms": 456.7,
       "ttft_ms": 123.4,
+      "response_header_ms": 98.7,
       "proxy_overhead_ms": 1.2,
       "parse_ms": 0.5,
+      "failover_lookup_ms": 0.1,
       "model_lookup_ms": 0.3,
       "provider_lookup_ms": 0.2,
       "key_decrypt_ms": 0.8,
-      "safe_dial_ms": 0.1,
+      "dial_ms": 0.1,
       "settings_read_ms": 0.1,
+      "cache_hits": {"failover": true, "model": true, "provider": true, "key": true, "settings": true},
       "tokens_per_second": 45.6,
       "tokens_prompt": 100,
       "tokens_completion": 200,
+      "tokens_completion_reasoning": 0,
+      "tokens_prompt_cache_hit": 0,
+      "tokens_prompt_cache_miss": 0,
       "streaming": true,
       "virtual_key_name": "Production Key",
       "virtual_key_deleted": false,
@@ -649,6 +732,7 @@ Returns available models that can be added to failover groups.
       "error_message": "",
       "failover_attempt": 0,
       "state": "completed",
+      "endpoint_type": "chat",
       "created_at": "2024-01-01T00:00:00Z"
     }
   ],
@@ -678,6 +762,7 @@ Returns available models that can be added to failover groups.
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/api/logs/app` | GET | Query application logs |
+| `/api/logs/app/cursor` | GET | Cursor-paginated app log history (keyset pagination) |
 | `/api/logs/app` | DELETE | Clear all app logs (ring buffer + DB) |
 
 #### GET `/api/logs/app`
@@ -750,6 +835,7 @@ Returns available models that can be added to failover groups.
 |----------|--------|-------------|
 | `/api/backups` | GET | List available backups |
 | `/api/backups` | POST | Create a new backup |
+| `/api/backups/restore` | POST | Restore the database from an uploaded backup file |
 | `/api/backups/{filename}` | GET | Download a backup file |
 | `/api/backups/{filename}` | DELETE | Delete a backup |
 | `/api/backups/prune-preview` | POST | Preview which backups would be pruned (dry run) |
@@ -830,6 +916,7 @@ Execute the son/father/grandfather rotation, deleting backups that fall outside 
 |----------|--------|-------------|
 | `/api/settings` | GET | List all settings (key-value map) |
 | `/api/settings` | PUT | Update settings (partial update) |
+| `/api/settings` | DELETE | Reset settings to Go-side defaults. Body: `{"keys": ["key1", ...]}`; empty `keys` array resets all. Returns the full updated settings map. |
 
 #### GET `/api/settings`
 
@@ -882,6 +969,13 @@ Execute the son/father/grandfather rotation, deleting backups that fall outside 
 | `log_retention` | string | `"1h"`, `"1d"`/`"24h"`, `"1w"`/`"168h"`, `"1m"`/`"720h"`, `"0"` (disable), or empty (keep forever) |
 | `stale_request_timeout` | string | Duration |
 | `key_cache_ttl` | string | Duration (e.g. `"10m0s"`) |
+| `ttft_timeout` | string | Duration; time-to-first-token probe timeout for streaming (`"0s"` disables) |
+| `stream_stall_timeout` | string | Duration; max silence during streaming before termination (`"0s"` disables) |
+| `backup_enabled` | string | `"true"` or `"false"` (periodic backup with rotation) |
+| `backup_interval` | string | Duration between automatic backups (minimum 300s) |
+| `backup_son_retention` | int | 0-365 (daily tier) |
+| `backup_father_retention` | int | 0-52 (weekly tier) |
+| `backup_grandfather_retention` | int | 0-120 (monthly tier) |
 
 **Response:** `200 OK` with full settings map
 
@@ -1097,6 +1191,32 @@ Heartbeat comments (`: heartbeat`) are sent every 30 seconds.
 
 ---
 
+### WebAuthn / Passkeys
+
+Available only when `WEBAUTHN_RP_ID` is configured (see [Security](Security) for the full authentication flow).
+
+| Endpoint | Method | Auth | Description |
+|----------|--------|------|-------------|
+| `/api/webauthn/available` | GET | None (public) | Check if WebAuthn is enabled (`{"enabled": true/false}`) |
+| `/api/webauthn/login/start` | POST | IP rate-limited | Begin passkey login |
+| `/api/webauthn/login/finish` | POST | IP rate-limited | Complete passkey login, receive session token |
+| `/api/webauthn/register/start` | POST | Admin/session token | Begin credential registration |
+| `/api/webauthn/register/finish` | POST | Admin/session token | Complete credential registration |
+| `/api/webauthn/credentials` | GET | Admin/session token | List registered credentials |
+| `/api/webauthn/credentials/{id}` | PATCH | Admin/session token | Rename a credential |
+| `/api/webauthn/credentials/{id}` | DELETE | Admin/session token | Delete a credential |
+| `/api/webauthn/logout` | POST | Admin/session token | Revoke the current session token |
+
+---
+
+### Version
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/api/version/latest` | GET | Latest released version tag (fetched from GitHub, cached) - used by the dashboard update notice |
+
+---
+
 ### Chat & Arena (Admin)
 
 | Endpoint | Method | Description |
@@ -1207,9 +1327,10 @@ This endpoint is intended for load balancer health checks and monitoring. No aut
 | Route Group | Auth Method | Token Format |
 |-------------|-------------|--------------|
 | `/v1/*` | Virtual Key | `Bearer sk-...` |
-| `/api/*` | Admin Token | `Bearer <admin-token>` |
+| `/api/*` | Admin Token (or WebAuthn session) | `Bearer <admin-token>` |
 | `/api/events` | Admin Token | `Bearer <admin-token>` |
 | `/api/chat/*` | Admin Token | `Bearer <admin-token>` |
+| `/api/webauthn/available`, `/api/webauthn/login/*` | None (IP rate-limited) | - |
 | `/health` | None | - |
 
 ---

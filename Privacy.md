@@ -7,14 +7,16 @@ Model Hotel is designed with privacy as a core principle. The system operates as
 > [!IMPORTANT]
 > **Prompts and request content are never captured, logged, or inspected.**
 
-The proxy forwards requests to the provider exactly as received, without reading or modifying message contents. Only the `model` and `stream` fields are parsed from the request body for routing purposes.
+The proxy forwards requests to the provider exactly as received, without reading or modifying message contents. Only the `model` and `stream` fields are parsed from JSON request bodies for routing purposes; for multipart uploads (audio transcription/translation, image edits/variations) only the `model` form field is read, and on responses only the `usage` token counts are decoded for metering.
 
 This means:
 - **Chat messages** are not stored or logged
-- **Images** uploaded via vision API are not inspected
+- **Images** uploaded via vision API or the image edit/variation endpoints are not inspected
 - **System prompts** are not logged
 - **Response text** is not retained or buffered
-- **File attachments** (audio, documents) are not read
+- **Audio uploads** (`/v1/audio/transcriptions`, `/v1/audio/translations`) are forwarded byte-for-byte, never read
+- **Generated media** (images, synthesized speech, transcripts) is streamed to the client, never retained
+- **Embedding inputs and vectors** are passed through untouched
 - **Request body content** is never written to disk
 
 Model Hotel is a **transparent pass-through** - it measures latency and token counts (as reported by providers), but never looks at the actual content flowing through it.
@@ -34,14 +36,17 @@ The only information recorded is strictly necessary for routing, metering, and d
 | Token cache metrics | `tokens_prompt_cache_hit`, `tokens_prompt_cache_miss` | Cache efficiency tracking (provider-reported) |
 | Tokens per second | `tokens_per_second` | Performance metric (completion tokens / total duration) |
 | Time-to-first-token | `ttft_ms` | Performance monitoring |
+| Time-to-response-headers | `response_header_ms` | Performance monitoring (upstream HTTP headers received) |
 | Total duration | `duration_ms` | End-to-end latency tracking |
 | Provider latency | `latency_ms` | Upstream provider response time (total duration minus proxy overhead) |
-| Proxy overhead breakdown | `proxy_overhead_ms`, `parse_ms`, `model_lookup_ms`, `provider_lookup_ms`, `key_decrypt_ms`, `safe_dial_ms`, `settings_read_ms` | Performance optimization and bottleneck identification |
+| Proxy overhead breakdown | `proxy_overhead_ms`, `parse_ms`, `failover_lookup_ms`, `model_lookup_ms`, `provider_lookup_ms`, `key_decrypt_ms`, `dial_ms`, `settings_read_ms` | Performance optimization and bottleneck identification |
+| Cache hit flags | `cache_hits` | Whether each resolution step hit a prewarmed cache (booleans only, no content) |
 | Status code | `status_code` | Error tracking and success rate |
 | Error message | `error_message` | Provider diagnostic info from failed upstream requests **only** (truncated, see below) |
 | Streaming flag | `streaming` | Whether the request used SSE streaming |
 | Failover attempt | `failover_attempt` | Which provider candidate was used (0-indexed; for retry analysis) |
 | Request state | `state` | Lifecycle status: `pending` → `streaming` → `completed` / `failed` |
+| Endpoint family | `endpoint_type` | Which endpoint the request came through: `chat`, `embeddings`, `image`, `tts`, `stt` |
 | Request hash | `request_hash` | Random 16-character hex request identifier (see below) |
 
 ### About `error_message`
@@ -107,7 +112,7 @@ To be explicit about the boundaries:
 | Images / attachments | ❌ Never | Not inspected, forwarded as-is |
 | Audio input | ❌ Never | Passed through to provider unchanged |
 | API keys (provider or virtual) | ❌ Never | Decrypted in memory only, never written to logs or DB |
-| Request body content | ❌ Never | Body is parsed only for `model` and `stream` fields |
+| Request body content | ❌ Never | JSON bodies are parsed only for `model` and `stream`; multipart forms only for `model` |
 | IP addresses | ❌ Never | Used only for in-memory rate limiting, not stored in request logs |
 | User-agent strings | ❌ Never | Not captured |
 | X-Forwarded-For headers | ❌ Never | Used only for IP rate limiting when behind trusted proxies |

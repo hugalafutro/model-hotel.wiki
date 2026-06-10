@@ -125,7 +125,7 @@ The admin token always works. The WebAuthn path is nil-safe: when `WEBAUTHN_RP_I
 | `/api/webauthn/register/start` | POST | Admin/session token | Begin credential registration |
 | `/api/webauthn/register/finish` | POST | Admin/session token | Complete credential registration |
 | `/api/webauthn/credentials` | GET | Admin/session token | List registered credentials |
-| `/api/webauthn/credentials/{id}` | PUT | Admin/session token | Rename a credential |
+| `/api/webauthn/credentials/{id}` | PATCH | Admin/session token | Rename a credential |
 | `/api/webauthn/credentials/{id}` | DELETE | Admin/session token | Delete a credential |
 | `/api/webauthn/logout` | POST | Admin/session token | Revoke the current session token |
 
@@ -216,7 +216,7 @@ This provides smoother handling of bursty traffic while still enforcing limits.
 
 ## Request Size Limiting
 
-All requests are subject to `MAX_REQUEST_SIZE` (default: 10 MB). The middleware uses `http.MaxBytesReader` which enforces the limit at the stream level - the entire request body is never buffered beyond this limit.
+All requests are subject to `MAX_REQUEST_SIZE` (default: 50 MB, sized for multipart audio uploads to the `/v1/audio/*` endpoints). The middleware uses `http.MaxBytesReader` which enforces the limit at the stream level - the entire request body is never buffered beyond this limit.
 
 Exceeded limits return HTTP 413 (Payload Too Large).
 
@@ -260,7 +260,7 @@ The `ValidateProviderURL` function enforces multiple security checks to prevent 
 3. **IP resolution check** - All resolved IPs are checked for loopback addresses (blocks DNS rebinding)
 4. **IPv6 loopback** - `::1` and IPv6-mapped loopback addresses are blocked
 5. **Allowed hosts** - Optional allowlist via `ALLOWED_PROVIDER_HOSTS`:
-   - Built-in provider hosts (`api.openai.com`, `api.nano-gpt.com`, `api.z.ai`, `api.deepseek.com`, `api.anthropic.com`, `ollama.com`, `opencode.ai`, `api.x.ai`, `generativelanguage.googleapis.com`, `api.cohere.com`, `api.cohere.ai`, `openrouter.ai`) are **always allowed** regardless of the allowlist
+   - Built-in provider hosts (`api.openai.com`, `api.nano-gpt.com`, `api.z.ai`, `api.deepseek.com`, `api.anthropic.com`, `ollama.com`, `opencode.ai`, `api.x.ai`, `generativelanguage.googleapis.com`, `api.cohere.com`, `api.cohere.ai`, `openrouter.ai`, `api.neuralwatt.com`, `neuralwatt.com`) are **always allowed** regardless of the allowlist
    - Hosts explicitly listed in `ALLOWED_PROVIDER_HOSTS` bypass the loopback restriction - this is intentional to allow `localhost` for local Ollama or testing scenarios
    - When `ALLOWED_PROVIDER_HOSTS` is empty (the default), any non-loopback HTTPS URL is accepted
 
@@ -299,7 +299,7 @@ While `ValidateProviderURL` blocks dangerous URLs at configuration time, the **S
 | `RATE_LIMIT_ENABLED` | `true` | Master kill-switch for all rate limiting. `false` removes middleware entirely. |
 | `RATE_LIMIT_IP_RPS` | `30` | Default requests per second for IP-based limiting. |
 | `RATE_LIMIT_IP_BURST` | `60` | Default burst size for IP-based limiting. |
-| `MAX_REQUEST_SIZE` | `10485760` | Maximum request body size (10MB). |
+| `MAX_REQUEST_SIZE` | `52428800` | Maximum request body size (50MB; covers multipart audio uploads). |
 | `CORS_ORIGINS` | `http://localhost:5173,http://localhost:8081` | Comma-separated list of allowed origins. |
 | `ALLOW_HTTP_PROVIDERS` | `false` | Allow HTTP (non-HTTPS) provider URLs. Enable only for local development. |
 | `ALLOWED_PROVIDER_HOSTS` | (empty) | Comma-separated allowlist of provider hostnames. Empty = all non-loopback HTTPS allowed. |
@@ -387,7 +387,7 @@ If you discover a security vulnerability, please report it privately before publ
 
 ---
 
-*Last updated: 2026-06-02*
+*Last updated: 2026-06-10 (v0.9.49)*
 
 ---
 

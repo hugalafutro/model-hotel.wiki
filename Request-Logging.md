@@ -25,22 +25,26 @@ All fields are written to the `request_logs` PostgreSQL table.
 | `failover_attempt` | INT | Which attempt this was - `0` for the first try, incrementing with each failover |
 | `resolved_model_id` | TEXT | The actual upstream model ID used for the request (e.g. `openai/gpt-4o`). For hotel-routed requests, this differs from `model_id` which contains the requested `hotel/` name (e.g. `hotel/gpt-4o`). NULL for non-failover requests where the requested and resolved model are the same. |
 | `state` | TEXT | Request lifecycle state: `pending` → `streaming` → `completed` or `failed` |
+| `endpoint_type` | TEXT | Endpoint family the request came through: `chat` (default), `embeddings`, `image`, `tts`, or `stt`. Written at INSERT time; exposed in the Logs API response, filterable via `?endpoint_type=`, and shown as a badge in the dashboard Logs page for non-chat requests. |
 | `duration_ms` | DOUBLE PRECISION | End-to-end wall time (request start to response end) |
 | `latency_ms` | DOUBLE PRECISION | Provider response time only (`duration_ms - proxy_overhead_ms`) |
-| `proxy_overhead_ms` | DOUBLE PRECISION | Total proxy overhead (sum of all six overhead phases) |
+| `proxy_overhead_ms` | DOUBLE PRECISION | Total proxy overhead (sum of all seven overhead phases) |
 | `parse_ms` | DOUBLE PRECISION | JSON parsing and request validation time |
-| `model_lookup_ms` | DOUBLE PRECISION | Time resolving model through failover group, checking enabled status, building candidate list |
+| `failover_lookup_ms` | DOUBLE PRECISION | Time resolving the failover group for `hotel/` requests (0 for direct requests) |
+| `model_lookup_ms` | DOUBLE PRECISION | Time resolving the model entity, checking enabled status, building candidate list |
 | `provider_lookup_ms` | DOUBLE PRECISION | Time finding provider record in database (excludes key decryption) |
 | `key_decrypt_ms` | DOUBLE PRECISION | Time decrypting provider API key (first call per 10-minute cache window; subsequent calls near-zero) |
 | `settings_read_ms` | DOUBLE PRECISION | Time reading runtime settings from cache (circuit breaker state, rate limits, etc.) |
-| `safe_dial_ms` | DOUBLE PRECISION | Provider DNS resolution time (measured by SafeDialer during dial to upstream) |
-| `ttft_ms` | DOUBLE PRECISION | Time to first token (streaming requests only). Measured by the TTFT probe that reads ahead to confirm the first data chunk before committing the stream. |
+| `dial_ms` | DOUBLE PRECISION | Full DNS + TCP dial time to the upstream provider (renamed from `safe_dial_ms` in migration 032) |
+| `cache_hits` | JSONB | Per-component cache hit/miss flags (`failover`, `model`, `provider`, `key`, `settings`); `true` = prewarmed cache hit, `false` = miss, absent = not applicable |
+| `response_header_ms` | REAL | Time until upstream HTTP response headers arrived (renamed from the old `ttft_ms` in migration 035, which had actually measured headers, not tokens) |
+| `ttft_ms` | REAL | True time to first token (streaming requests only). Measured by the TTFT probe that reads ahead to confirm the first data chunk before committing the stream. |
 | `tokens_per_second` | DOUBLE PRECISION | Streaming throughput (`completion_tokens / total_duration × 1000`) |
 | `tokens_prompt` | INT | Number of prompt tokens reported by the provider |
 | `tokens_completion` | INT | Number of completion tokens reported by the provider |
 | `tokens_completion_reasoning` | INT | Reasoning tokens (DeepSeek-R1, etc.). Written to DB and exposed in Logs API. |
-| `tokens_prompt_cache_hit` | INT | Prompt cache hit tokens (DeepSeek). Written to DB but **not yet surfaced in Logs API or dashboard UI**. |
-| `tokens_prompt_cache_miss` | INT | Prompt cache miss tokens (DeepSeek). Written to DB but **not yet surfaced in Logs API or dashboard UI**. |
+| `tokens_prompt_cache_hit` | INT | Prompt cache hit tokens (DeepSeek). Written to DB and exposed in the Logs API response. |
+| `tokens_prompt_cache_miss` | INT | Prompt cache miss tokens (DeepSeek). Written to DB and exposed in the Logs API response. |
 | `created_at` | TIMESTAMPTZ | When the request was inserted (defaults to `now()`) |
 
 ### Privacy Note
@@ -55,22 +59,25 @@ The `request_id TEXT` column (from the initial schema) was never populated by th
 
 ## Proxy Overhead Breakdown
 
-The `proxy_overhead_ms` field is decomposed into six phases, measured in parallel with the actual provider request:
+The `proxy_overhead_ms` field is decomposed into seven phases, measured in parallel with the actual provider request:
 
 | Phase | DB Column | Description |
 |-------|-----------|-------------|
 | Parse | `parse_ms` | JSON parsing and request validation |
-| Model/failover lookup | `model_lookup_ms` | Resolving the model ID through the failover group, checking model and provider enabled status, and building the ordered candidate list |
+| Failover lookup | `failover_lookup_ms` | Resolving the failover group for `hotel/` requests (0 for direct provider requests) |
+| Model lookup | `model_lookup_ms` | Resolving the model entity, checking model and provider enabled status, and building the ordered candidate list |
 | Provider lookup | `provider_lookup_ms` | Finding the provider record in the database (excludes key decryption time) |
 | Key decryption | `key_decrypt_ms` | Decrypting the provider API key (first call per 10-minute cache window; subsequent calls within the window are near-zero) |
 | Settings read | `settings_read_ms` | Time spent reading runtime settings from the cached settings store (circuit breaker state, rate limits, etc.) |
-| DB dial | `safe_dial_ms` | Provider DNS resolution time (measured by SafeDialer during dial to upstream) |
+| Dial | `dial_ms` | Full DNS + TCP dial time to the upstream provider |
+
+The companion `cache_hits` JSONB column records, per component (`failover`, `model`, `provider`, `key`, `settings`), whether the lookup hit a prewarmed cache - useful for explaining why the same phase is sometimes fast and sometimes slow.
 
 These represent pure proxy overhead - the time spent **inside** Model Hotel before and after the upstream call. You can use this to determine whether latency is coming from the provider or from the proxy itself.
 
 The relationship between fields is:
 
-- `proxy_overhead_ms = parse_ms + model_lookup_ms + provider_lookup_ms + key_decrypt_ms + settings_read_ms + safe_dial_ms`
+- `proxy_overhead_ms = parse_ms + failover_lookup_ms + model_lookup_ms + provider_lookup_ms + key_decrypt_ms + settings_read_ms + dial_ms`
 - `latency_ms = duration_ms - proxy_overhead_ms`
 
 ## Log Lifecycle and State Machine
@@ -133,7 +140,7 @@ func (h *Handler) updateRequestLog(ctx context.Context, logEntry *requestLogData
         model_lookup_ms = $7,
         provider_lookup_ms = $8,
         key_decrypt_ms = $9,
-        safe_dial_ms = $20,
+        dial_ms = $20,
         settings_read_ms = $21,
         ttft_ms = $10,
         tokens_per_second = $11,
@@ -275,6 +282,7 @@ Shows the server's own application logs:
 | `model_id` | Filter by model ID (ILIKE match) |
 | `provider_id` | Filter by provider UUID |
 | `status_code` | Filter by HTTP status. Accepts exact codes, `4xx`, `5xx`, or `0` for in-progress/never-responded |
+| `endpoint_type` | Filter by endpoint family: `chat`, `embeddings`, `image`, `tts`, `stt` (unknown values are ignored) |
 | `from` | Start timestamp (RFC3339) |
 | `to` | End timestamp (RFC3339) |
 | `sort_by` | Sort column: `time`, `model`, `provider`, `status`, `tokens`, `tps`, `ttft`, `duration`, `overhead`, `key` |
@@ -395,7 +403,7 @@ Some providers send token counts only in the final chunk; others send them in ev
 
 ### DeepSeek Cache Tokens
 
-DeepSeek providers may report `prompt_cache_hit_tokens` and `prompt_cache_miss_tokens` in the `usage` object. These are captured and written to `tokens_prompt_cache_hit` and `tokens_prompt_cache_miss` columns but are **not yet exposed in the Logs API response or dashboard UI**.
+DeepSeek providers may report `prompt_cache_hit_tokens` and `prompt_cache_miss_tokens` in the `usage` object. These are captured, written to the `tokens_prompt_cache_hit` and `tokens_prompt_cache_miss` columns, and exposed in the Logs API response.
 
 ## Error Logging for Failed Requests
 
@@ -460,6 +468,12 @@ The `request_logs` table has evolved through these migrations:
 | `027_drop_unused_prompt_column.sql` | Dropped `prompt` column (never written to) |
 | `028_add_timing_columns.sql` | Added: `safe_dial_ms`, `settings_read_ms` (DOUBLE PRECISION) |
 | `030_drop_request_id.sql` | Dropped `request_id` column (never populated) |
+| `031_reasoning_tokens.sql` | Added: `tokens_completion_reasoning` (reasoning/thinking models report these separately) |
+| `032_rename_dial_add_failover_lookup.sql` | Renamed `safe_dial_ms` → `dial_ms` (now full DNS+TCP dial); added `failover_lookup_ms` |
+| `035_rename_ttft_to_response_header_ms.sql` | Renamed old `ttft_ms` → `response_header_ms` (it measured time-to-headers); added new true `ttft_ms` |
+| `036_resolved_model_id.sql` | Added: `resolved_model_id` (actual model that served a `hotel/` request) |
+| `042_cache_hits.sql` | Added: `cache_hits` JSONB (per-component cache hit/miss flags) |
+| `043_endpoint_type.sql` | Added: `endpoint_type` with default `'chat'` (multimodal proxy endpoints: embeddings, image, tts, stt) |
 
 ## Implementation Details
 

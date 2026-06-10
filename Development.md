@@ -6,8 +6,8 @@ This guide covers the complete development workflow for the Model Hotel multi-pr
 
 | Tool | Version | Purpose |
 |------|---------|---------|
-| **Go** | 1.25.0+ | Backend runtime (required by `go.mod`) |
-| **Node.js** | 20+ | Frontend build tooling (Dockerfile uses `node:20-alpine`) |
+| **Go** | 1.26+ | Backend runtime (required by `go.mod`) |
+| **Node.js** | 24+ | Frontend build tooling (CI uses Node 24; Dockerfile uses `node:26-alpine`) |
 | **pnpm** | 10.33.0 | Frontend package manager (specified in `package.json`) |
 | **PostgreSQL** | 16+ | Database (Docker Compose uses `postgres:16-alpine`) |
 | **Docker & Docker Compose** | Latest | Containerized database and full-stack deployment |
@@ -37,13 +37,15 @@ model-hotel/
 │   ├── ratelimit/                 # Token-bucket rate limiting
 │   ├── settings/                  # DB-backed settings with cache
 │   ├── util/                      # Helpers (Docker stats, HTTP utils)
-│   └── virtualkey/                # Virtual key CRUD (SHA-256 hashed)
+│   ├── virtualkey/                # Virtual key CRUD (SHA-256 hashed)
+│   └── webauthn/                  # WebAuthn/FIDO2 passkey sessions + credentials
 ├── web/                           # React + TypeScript frontend
 │   ├── src/
 │   │   ├── api/                   # API client + TypeScript types
-│   │   ├── components/            # Reusable UI components (43)
+│   │   ├── components/            # Reusable UI components
 │   │   ├── context/               # React contexts (Theme, Toast, Event)
 │   │   ├── hooks/                 # Custom React hooks
+│   │   ├── i18n/                  # i18next setup + locale files (Crowdin-managed)
 │   │   ├── pages/                 # Dashboard, Providers, Models, etc.
 │   │   └── utils/                 # Formatting, SSE, model utils
 │   ├── public/                    # Static assets (favicon, icons)
@@ -142,7 +144,7 @@ The Vite dev server runs on `http://localhost:5173` with hot module replacement.
 
 ### Module Structure
 
-The backend uses Go 1.25 with the module `github.com/hugalafutro/model-hotel`. All internal packages live under `internal/` and are not importable by external modules.
+The backend uses Go 1.26 with the module `github.com/hugalafutro/model-hotel`. All internal packages live under `internal/` and are not importable by external modules.
 
 **Key packages:**
 
@@ -332,7 +334,7 @@ Tests use Vitest with jsdom for DOM simulation. Test files are co-located with s
 | Directory | Purpose |
 |-----------|---------|
 | `src/api/` | Fetch wrapper (`client.ts`), TypeScript types (`types.ts`) |
-| `src/components/` | Reusable UI components (43) |
+| `src/components/` | Reusable UI components |
 | `src/pages/` | Top-level pages (Dashboard, Providers, Models, etc.) |
 | `src/context/` | React contexts (Theme, Toast, Event, Storage) |
 | `src/hooks/` | Custom hooks (`useLocalStorage`, `useModels`, etc.) |
@@ -352,8 +354,8 @@ The `docker-compose.yml` defines two services:
 
 | Service | Description | Ports | Volumes |
 |---------|-------------|-------|---------|
-| `app` | Full Model Hotel application | `8081:8080` | `./.data:/data`, Docker socket (ro) |
-| `db` | PostgreSQL 16 | `5432:5432` | `./.data/pgdata:/var/lib/postgresql/data` |
+| `app` | Full Model Hotel application | `8081:8080` | `./.data:/data`, Docker socket (ro, commented out by default) |
+| `db` | PostgreSQL 16 | (not exposed to host) | `./.data/pgdata:/var/lib/postgresql/data` |
 
 ### Running the Full Stack
 
@@ -409,10 +411,10 @@ The CI pipeline (`.github/workflows/ci.yml`) runs on every push and pull request
 
 | Job | Description |
 |-----|-------------|
-| `go-test` | Runs `go test -timeout 5m ./...` against PostgreSQL 16 |
+| `go-test` | Runs `go test -timeout 5m ./...` against PostgreSQL 16, enforces an 80% coverage threshold, uploads to Codecov |
 | `go-lint` | Runs `golangci-lint` v2.11 |
 | `go-vet` | Runs `go vet ./...` |
-| `frontend` | Runs `pnpm lint`, `pnpm test`, `pnpm build` |
+| `frontend` | Runs `pnpm lint`, `pnpm vitest run --coverage` (80% threshold, Codecov upload), `pnpm build` |
 | `docker-build` | Verifies Docker image builds successfully |
 
 ### Pre-commit Checklist
@@ -537,7 +539,7 @@ The application also supports periodic backup with son/father/grandfather rotati
 
 ---
 
-**Last updated:** May 2026  
-**Go version:** 1.25.0  
-**Node version:** 20  
+**Last updated:** June 2026 (v0.9.49)  
+**Go version:** 1.26  
+**Node version:** 24 (CI) / 26 (Docker image)  
 **pnpm version:** 10.33.0

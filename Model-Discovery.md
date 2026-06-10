@@ -109,6 +109,7 @@ The `DetectProviderType` function in `internal/provider/discovery.go` uses exact
 | `api.x.ai`, `x.ai`, `*.x.ai` | - | `xai` |
 | `generativelanguage.googleapis.com`, `*.googleapis.com` | - | `google` |
 | `api.cohere.com`, `api.cohere.ai`, `*.cohere.com`, `*.cohere.ai` | - | `cohere` |
+| `api.neuralwatt.com`, `neuralwatt.com` | - | `neuralwatt` |
 | `localhost`, `127.0.0.1`, `::1` (port 11434) | - | `ollama` |
 | `localhost`, `127.0.0.1`, `::1` (port 5001) | - | `koboldcpp` |
 | `localhost`, `127.0.0.1`, `::1` (port 1234) | - | `lmstudio` |
@@ -942,6 +943,7 @@ The table below summarizes what each provider type supplies during model discove
 | Ollama Cloud | API | - | API | API | Live API |
 | LMStudio | API | - | API | API | Live API |
 | KoboldCPP | API | - | - | - | Live API |
+| NeuralWatt | models.dev | models.dev | models.dev | models.dev | OpenAI-compatible `GET /v1/models` (no dedicated discovery; enriched via models.dev) |
 
 ---
 
@@ -956,9 +958,10 @@ Some providers offer supplementary APIs that are accessible outside of model dis
 | DeepSeek | `GET /user/balance` | `GetDeepSeekBalance` | Account balance (total, granted, topped-up) |
 | OpenRouter | `GET /api/v1/credits`, `GET /api/v1/key` | `GetOpenRouterBalance` | Account credits, rate limits, usage limits, free tier status |
 | Ollama Cloud | `POST /api/me` | `GetOllamaCloudAccount` | Account information |
+| NeuralWatt | `GET /quota` | `GetNeuralWattQuota` | Quota/balance (a 404 means a free-tier key with no quota endpoint - treated as "no data", not an error) |
 
 These are exposed via:
-- `GET /api/providers/{id}/usage` - for NanoGPT and Z.AI
+- `GET /api/providers/{id}/usage` - for NanoGPT, Z.AI, OpenRouter, and NeuralWatt
 - `GET /api/providers/{id}/balance` - for DeepSeek
 - `POST /api/providers/refresh-quotas` - refreshes usage/balance for all supported providers
 

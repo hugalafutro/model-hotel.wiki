@@ -19,8 +19,8 @@ See [[Development]] for local setup details.
 
 ## Key Features
 
-- **Unified API** - One `/v1/chat/completions` endpoint for all providers
-- **Hotel Routing** - Prefix models with `hotel/` to route through failover groups
+- **Unified API** - One OpenAI-compatible surface for all providers: `/v1/chat/completions` plus multimodal endpoints (embeddings, image generation/edits/variations, text-to-speech, speech-to-text)
+- **Hotel Routing** - Prefix models with `hotel/` to route through failover groups (works on every endpoint)
 - **Transparent Failover** - Automatic retry on 5xx, 429, 401/403, 404, and timeouts
 - **Circuit Breaker** - Per-provider circuit breaker prevents wasted requests
 - **Virtual Keys** - Per-client API keys with rate limiting and usage tracking
@@ -56,6 +56,6 @@ See [[Development]] for local setup details.
 
 ![Architecture](screenshots/architecture-tree.svg)
 
-Core packages: `proxy/` (streaming, failover), `provider/` (discovery, encryption), `failover/` (circuit breaker, routing), `virtualkey/` (auth, rate limiting), `model/` (caching, CRUD). PostgreSQL backend with 32 migrations.
+Core packages: `proxy/` (streaming, failover), `provider/` (discovery, encryption), `failover/` (circuit breaker, routing), `virtualkey/` (auth, rate limiting), `model/` (caching, CRUD). PostgreSQL backend with 43 migrations.
 
 See the [full architecture diagram](https://github.com/hugalafutro/model-hotel#architecture) in the README.

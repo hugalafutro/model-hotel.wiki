@@ -154,6 +154,8 @@ After successful authentication, the following values are available in request c
 | `virtual_key_hash` | `string` | SHA-256 hash (64 hex chars) |
 | `virtual_key_rate_limit_rps` | `*float64` | Per-key RPS override (nil = use global) |
 | `virtual_key_rate_limit_burst` | `*int` | Per-key burst override (nil = use global) |
+| `virtual_key_allowed_providers` | `*[]string` | Provider access restriction (nil = all providers) |
+| `virtual_key_strip_reasoning` | `bool` | Whether to strip reasoning fields from streaming output |
 
 ## Database Schema
 
@@ -169,7 +171,9 @@ CREATE TABLE IF NOT EXISTS virtual_keys (
     last_used_at    TIMESTAMPTZ,
     created_at      TIMESTAMPTZ DEFAULT now(),
     rate_limit_rps  DOUBLE PRECISION DEFAULT NULL,
-    rate_limit_burst INTEGER DEFAULT NULL
+    rate_limit_burst INTEGER DEFAULT NULL,
+    allowed_providers TEXT[] DEFAULT NULL,
+    strip_reasoning BOOLEAN NOT NULL DEFAULT false
 );
 
 CREATE INDEX IF NOT EXISTS idx_virtual_keys_key_hash ON virtual_keys(key_hash);
@@ -188,6 +192,8 @@ CREATE INDEX IF NOT EXISTS idx_virtual_keys_key_hash ON virtual_keys(key_hash);
 | `created_at` | `TIMESTAMPTZ` | DEFAULT `now()` | Creation timestamp |
 | `rate_limit_rps` | `DOUBLE PRECISION` | NULLABLE | Per-key RPS override (null = global default) |
 | `rate_limit_burst` | `INTEGER` | NULLABLE | Per-key burst override (null = global default) |
+| `allowed_providers` | `TEXT[]` | NULLABLE | Provider IDs this key may use (null = all providers accessible) |
+| `strip_reasoning` | `BOOLEAN` | NOT NULL, DEFAULT false | Strip `reasoning`/`reasoning_content` fields from streaming output for this key |
 
 ### Migration History
 
@@ -197,6 +203,8 @@ CREATE INDEX IF NOT EXISTS idx_virtual_keys_key_hash ON virtual_keys(key_hash);
 | `005` | `internal/db/migrations/005_virtual_key_preview.sql` | Added `key_preview` column |
 | `012` | `internal/db/migrations/012_add_virtual_key_id_to_request_logs.sql` | Added `virtual_key_id` to `request_logs` |
 | `029` | `internal/db/migrations/029_virtual_key_rate_limits.sql` | Added per-key rate limit columns |
+| `037` | `internal/db/migrations/037_virtual_key_allowed_providers.sql` | Added `allowed_providers` (per-key provider access restriction) |
+| `038` | `internal/db/migrations/038_virtual_key_strip_reasoning.sql` | Added `strip_reasoning` flag |
 
 ## API Reference
 
@@ -211,7 +219,9 @@ All virtual key endpoints require `Authorization: Bearer $ADMIN_TOKEN` header.
 {
   "name": "production-app",
   "rate_limit_rps": 5.0,
-  "rate_limit_burst": 10
+  "rate_limit_burst": 10,
+  "allowed_providers": ["provider-uuid-1"],
+  "strip_reasoning": false
 }
 ```
 
@@ -220,6 +230,8 @@ All virtual key endpoints require `Authorization: Bearer $ADMIN_TOKEN` header.
 | `name` | `string` | Yes | 1-100 chars, printable Unicode, not reserved |
 | `rate_limit_rps` | `number` | No | Must be ≥ 0 (null = use global default) |
 | `rate_limit_burst` | `integer` | No | Must be ≥ 1 (null = use global default) |
+| `allowed_providers` | `array of UUID strings` | No | Restrict the key to the listed provider IDs (null/omitted = all providers; empty array rejected) |
+| `strip_reasoning` | `boolean` | No | Strip `reasoning`/`reasoning_content` from streaming output (default false) |
 
 **Reserved Names** (cannot be used):
 - `chat`
@@ -240,7 +252,9 @@ These are reserved because they conflict with built-in URL paths.
   "last_used_at": null,
   "created_at": "2025-01-15T10:30:00Z",
   "rate_limit_rps": 5.0,
-  "rate_limit_burst": 10
+  "rate_limit_burst": 10,
+  "allowed_providers": ["provider-uuid-1"],
+  "strip_reasoning": false
 }
 ```
 
@@ -384,6 +398,15 @@ Content-Type: application/json
 
 - **Stale buckets**: Automatically removed after 10 minutes of inactivity
 - **Disable → Re-enable**: All buckets reset when rate limiting is re-enabled at runtime
+
+## Provider Access Control and Reasoning Stripping
+
+Two additional per-key controls:
+
+- **`allowed_providers`** restricts which providers a key may route to. When set, requests resolving to a provider outside the list are rejected, and `hotel/` failover candidates from disallowed providers are skipped. `null` means all providers are accessible; an empty array is rejected on create/update (use `null` to clear the restriction).
+- **`strip_reasoning`** removes `reasoning`/`reasoning_content` fields from streaming output for that key - useful for clients that mishandle reasoning deltas from thinking models. Token counting is unaffected.
+
+Both are configurable on key creation and update (API or dashboard).
 
 ## Token Usage Tracking
 

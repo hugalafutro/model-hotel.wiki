@@ -356,6 +356,8 @@ The provider selection algorithm builds an ordered list of candidates from a fai
 
 Transparent failover happens automatically when an upstream provider request fails with a retriable error. It is the proxy's mechanism to ensure requests succeed even when individual providers are flaky or misconfigured.
 
+Failover applies to **all** `/v1` endpoints, not just chat completions - the multimodal endpoints (embeddings, images, audio) share the same candidate-resolution and failover loop. For streaming or binary responses, failover is only possible before the first response byte has been forwarded to the client; once a stream is committed, the proxy stays with that provider.
+
 ### How It Works
 
 Failover is **sequential** - providers are tried one at a time, in order:
@@ -584,9 +586,7 @@ These are treated as user-side cancellations rather than provider health issues.
 | `ttft_timeout` | duration | `1m0s` | Time-to-first-token probe timeout for streaming requests. Set to `0s` to disable. |
 | `stream_stall_timeout` | duration | `30s` | Maximum silence during streaming before termination. After 50 chunks, timeout is multiplied by 3. Set to `0s` to disable. |
 
-All three settings are runtime-configurable via the database and take effect immediately.
-
-> **Note:** These settings are stored in the `settings` table but currently have no UI controls in the Settings page. They can be changed via direct API calls to `PUT /api/settings` or direct database updates.
+All of these settings are runtime-configurable and take effect immediately. They have UI controls in the Settings page: the **Circuit Breaker & Failover** section (enabled, threshold, cooldown, failover-on-429) and the **Proxy** section (`ttft_timeout`, `stream_stall_timeout`). They can also be changed via `PUT /api/settings`.
 
 ### SSE Events
 
