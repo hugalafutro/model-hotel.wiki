@@ -249,9 +249,22 @@ Triggers manual model discovery for a specific provider.
 ```json
 {
   "discovered": 15,
-  "models": [...]
+  "models": [...],
+  "diff": {
+    "added": [{"model_id": "gpt-4o-2024-11", "reason": "new_model"}],
+    "reenabled": [{"model_id": "o3-mini", "reason": "reappeared"}],
+    "disabled": [{"model_id": "gpt-4o-2024-05", "reason": "not_listed"}],
+    "failover_deleted_groups": [
+      {"display_model": "o1-preview", "reason": "only 1 enabled provider (need 2+ for failover)", "provider_count": 1, "provider_names": []}
+    ],
+    "failover_updated_groups": [
+      {"display_model": "gpt-4o", "removed_model_ids": ["uuid-old"], "added_model_ids": ["uuid-new"]}
+    ]
+  }
 }
 ```
+
+The `diff` summarizes what the scan changed (all sections omitted when empty). Reasons are machine-readable codes: `new_model`, `reappeared`, `not_listed`. Failover groups of newly disabled models are re-synced as part of the scan; the resulting group changes appear in the two `failover_*` sections. The dashboard shows this diff as a post-scan summary modal.
 
 #### GET `/api/providers/{id}/usage`
 
@@ -311,14 +324,17 @@ Triggers discovery for all enabled providers.
 ```json
 {
   "results": [
-    {"provider_name": "OpenAI", "discovered": 15},
-    {"provider_name": "Anthropic", "discovered": 5}
+    {"provider_name": "OpenAI", "discovered": 15, "diff": {"added": [{"model_id": "gpt-4o-2024-11", "reason": "new_model"}]}},
+    {"provider_name": "Anthropic", "discovered": 5, "diff": {}},
+    {"provider_name": "Broken", "discovered": 0, "error": "connection refused"}
   ],
   "succeeded": 2,
-  "failed": 0,
+  "failed": 1,
   "discovered": 20
 }
 ```
+
+Each successful result carries the same per-provider `diff` as the single-provider endpoint (omitted when the provider's scan failed).
 
 #### POST `/api/providers/refresh-quotas`
 
@@ -472,6 +488,8 @@ On error:
           "provider_name": "OpenAI",
           "display_name": "GPT-4o",
           "enabled": true,
+          "model_enabled": true,
+          "provider_enabled": true,
           "context_length": 128000
         }
       ],
@@ -557,7 +575,8 @@ Re-synchronizes all failover groups with current model database state.
 **Response:**
 ```json
 {
-  "disabled_groups": [],
+  "deleted_groups": [],
+  "purged_entries": [],
   "sync_errors": []
 }
 ```

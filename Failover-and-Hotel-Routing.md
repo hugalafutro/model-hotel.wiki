@@ -197,6 +197,14 @@ Disabled entries:
 - Skipped during candidate selection
 - Preserved in priority order for re-enablement
 
+**Effective Entry State:**
+
+The per-entry toggle expresses *intent*; whether the router can actually use an entry also depends on the underlying model and provider being enabled. Each entry in API responses therefore carries `model_enabled` and `provider_enabled` alongside the toggle's `enabled`, and the UI greys out entries whose model or provider is disabled and badges them ("Model disabled" / "Provider disabled") even when the entry toggle is on. The toggle stays functional so intent is preserved for when the model comes back. In the group editor, entries that are no longer available are suffixed "(unavailable)" so they stay distinguishable from same-named available candidates.
+
+**Self-Heal on Discovery:**
+
+When a discovery scan disables a model (it left the provider's listing - e.g. a rename), the scan re-syncs that model's failover group the same way a manual sync would: the stale entry is pruned, and a group that drops below 2 enabled members is deleted (auto-created groups only). The changes are reported in the scan's discovery summary. See [Model Discovery](Model-Discovery) for the diff format.
+
 **Group-Level Toggle:**
 
 Master switch disables entire group:
@@ -646,6 +654,8 @@ Returns all failover groups with their entries and configuration.
           "provider_name": "OpenAI",
           "display_name": "GPT-4o",
           "enabled": true,
+          "model_enabled": true,
+          "provider_enabled": true,
           "context_length": 128000,
           "owned_by": "openai"
         },
@@ -656,6 +666,8 @@ Returns all failover groups with their entries and configuration.
           "provider_name": "DeepSeek",
           "display_name": "GPT-4o",
           "enabled": false,
+          "model_enabled": true,
+          "provider_enabled": true,
           "context_length": 64000,
           "owned_by": "deepseek"
         }
@@ -668,6 +680,8 @@ Returns all failover groups with their entries and configuration.
   "last_synced_at": "2024-01-20T14:45:00Z"
 }
 ```
+
+`enabled` on each entry is the per-entry intent toggle; `model_enabled` / `provider_enabled` expose the underlying model and provider state the router also checks. An entry is effectively routable only when all three are true - the UI greys out and badges entries where they disagree.
 
 ### Get Failover Group by ID
 
@@ -753,7 +767,7 @@ Manually trigger failover group synchronization with current model discovery sta
 
 ```json
 {
-  "disabled_groups": [
+  "deleted_groups": [
     {
       "display_model": "gpt-4o-mini",
       "reason": "only 1 enabled provider (need 2+ for failover)",
@@ -761,9 +775,12 @@ Manually trigger failover group synchronization with current model discovery sta
       "provider_names": ["OpenAI"]
     }
   ],
+  "purged_entries": [],
   "sync_errors": []
 }
 ```
+
+Per-model syncs (run automatically during discovery) additionally report membership changes as `updated_groups` entries (`display_model` plus `removed_model_ids` / `added_model_ids`); a newly created auto-group reports every member as added. These appear in the discovery diff's `failover_updated_groups`, not in this endpoint's response.
 
 ### Get Failover Group by Model UUID
 

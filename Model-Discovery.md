@@ -83,7 +83,25 @@ Two manual discovery endpoints are available:
 | `/api/providers/{id}/discover` | POST | Single provider | Discover models for one provider; disables models no longer present |
 | `/api/providers/discover-all` | POST | All providers | Discover models for every enabled provider; skips disabled providers |
 
-Both endpoints upsert discovered models and call `DisableMissingModels` to disable any models that were previously known but are no longer returned by the provider API.
+Both endpoints upsert discovered models and call `DisableMissingModels` to disable any models that were previously known but are no longer returned by the provider API. The failover groups of newly disabled models are re-synced in the same scan, so a model that leaves a provider's listing is also pruned from its group instead of lingering as a stale entry (the same cleanup a manual failover sync performs).
+
+Both endpoints also return a `diff` describing what the scan changed - models added, re-enabled, or disabled (with machine-readable reason codes `new_model`, `reappeared`, `not_listed`) plus any failover groups updated or deleted as a result. The dashboard renders this diff as a post-scan summary modal after manual Discover / Discover All runs; an all-empty diff still confirms "scanned, nothing changed". Scheduled background discovery does not pop the modal (SSE events cover it).
+
+```json
+{
+  "discovered": 14,
+  "models": [...],
+  "diff": {
+    "added": [{"model_id": "gpt-4o-2024-11", "reason": "new_model"}],
+    "disabled": [{"model_id": "gpt-4o-2024-05", "reason": "not_listed"}],
+    "failover_updated_groups": [
+      {"display_model": "gpt-4o", "removed_model_ids": ["uuid-old"]}
+    ]
+  }
+}
+```
+
+In `discover-all` responses the same `diff` object appears per provider inside each `results[]` entry (omitted for providers whose scan failed).
 
 ---
 
@@ -751,9 +769,11 @@ enabled = CASE WHEN models.disabled_manually = false THEN true ELSE models.enabl
 
 ### DisableMissingModels
 
-After each discovery run, `DisableMissingModels` is called. This sets `enabled = false` for any model belonging to the provider that was **not** in the discovered set. This handles models that have been removed from the provider's API.
+After each discovery run, `DisableMissingModels` is called. This sets `enabled = false` for any model belonging to the provider that was **not** in the discovered set (and was still enabled - already-disabled rows are not touched again on repeat scans). It returns the list of newly disabled models, which the discovery handlers use to (a) re-sync the failover groups those models belonged to, pruning their stale entries, and (b) report them in the scan's `diff` with reason `not_listed`.
 
-Note: `DisableMissingModels` sets `enabled = false` but does **not** set `disabled_manually = true`. This means the model will be automatically re-enabled on the next discovery run if it reappears.
+Note: `DisableMissingModels` sets `enabled = false` but does **not** set `disabled_manually = true`. This means the model will be automatically re-enabled on the next discovery run if it reappears. On the Models page, discovery-disabled models (`enabled = false`, `disabled_manually = false`) show a tooltip on the status badge: "Not listed by the provider since {date}" (based on `last_seen_at`).
+
+`DisableMissingModels` can only run after a **successful** listing, and it early-returns when the discovered list is empty - a provider outage or auth error aborts the scan before anything is disabled, so "disabled by discovery" always means *"the provider responded and did not list this model"*.
 
 In summary:
 - **Auto-disabled** models (removed from the provider API) have `disabled_manually = false` and are re-enabled if they reappear.
