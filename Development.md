@@ -45,7 +45,7 @@ model-hotel/
 │   │   ├── components/            # Reusable UI components
 │   │   ├── context/               # React contexts (Theme, Toast, Event)
 │   │   ├── hooks/                 # Custom React hooks
-│   │   ├── i18n/                  # i18next setup + locale files (Crowdin-managed)
+│   │   ├── i18n/                  # i18next setup + locale files (DeepL-translated, repo is source of truth)
 │   │   ├── pages/                 # Dashboard, Providers, Models, etc.
 │   │   └── utils/                 # Formatting, SSE, model utils
 │   ├── public/                    # Static assets (favicon, icons)
@@ -416,6 +416,7 @@ The CI pipeline (`.github/workflows/ci.yml`) runs on every push and pull request
 | `go-vet` | Runs `go vet ./...` |
 | `frontend` | Runs `pnpm lint`, `pnpm vitest run --coverage` (80% threshold, Codecov upload), `pnpm build` |
 | `docker-build` | Verifies Docker image builds successfully |
+| `i18n-check` | Verifies all 28 locales are in sync with `en.json`: no missing keys, `{{placeholder}}` parity, no non-allowlisted English values |
 
 ### Pre-commit Checklist
 
@@ -427,6 +428,17 @@ Before committing changes:
 4. ✅ `cd web && pnpm biome check` - Biome passes
 
 > **Note:** Do NOT run the full Vite build for pre-commit checks. `lint` + `go test` is sufficient.
+
+### Translations
+
+Locale files in `web/src/i18n/locales/` are the single source of truth (the project previously synced with Crowdin; that integration was removed). The workflow when adding user-facing strings:
+
+1. Add the key to `en.json` (and ideally to all locales with the English value so the UI never breaks).
+2. Run `make i18n-fill` with `DEEPL_API_KEY` set - it DeepL-translates exactly the keys that are missing or still English (minus the allowlist) into all 28 locales.
+3. **Review the diff** - machine translation gets word order around `{{placeholders}}` wrong and renders temporal "since" causally in some languages; check failover/provider terminology against the locale's existing strings.
+4. Intentionally-English values (brand names, loanwords like "Failover") belong in `tools/i18n-translate/allow-english.json`.
+
+`make i18n-check` runs the same validation as CI. `python3 tools/i18n-translate/translate.py bootstrap <code>` machine-translates the entire `en.json` for adding a brand-new language. Translation corrections are welcome as plain PRs against the locale files.
 
 ## Development Workflow
 
