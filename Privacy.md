@@ -253,8 +253,6 @@ The optional **Arena History** feature (disabled by default, configurable in Set
 - History data **never leaves your browser** and can be cleared from Settings
 - This is purely a client-side convenience feature; no arena data is sent to the server
 
-![Arena History Settings](screenshots/arenahistorymodal.png)
-
 ## Provider Trust
 
 While Model Hotel does not read your prompts, the underlying providers (OpenAI, Anthropic, DeepSeek, Ollama Cloud, etc.) still receive them in full. Choose providers whose privacy policies align with your requirements.
