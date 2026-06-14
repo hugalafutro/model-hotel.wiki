@@ -119,7 +119,7 @@ Providers that expose a live model list **and** ship a built-in catalog are comb
 
 models.dev enrichment runs *after* the merge and fills anything still empty, so the final precedence per field is **live → catalog → models.dev → zero value**. If the live fetch fails entirely (network, auth, 403/429 quota), the discoverer falls back to the pure catalog so discovery never goes dark.
 
-Providers on the merge: **Z.AI**, **xAI**, **OpenAI**, **DeepSeek**, **OpenCode Go**, **OpenCode Zen** (catalog = model list). Providers with a *pricing-only* catalog — **Anthropic**, **Google AI Studio**, **Cohere** — keep their own discoverers: the live API is already the rich model-list source and the catalog only backfills pricing, so there is nothing to union. Pure-live providers (NanoGPT, OpenRouter, Ollama, LM Studio, KoboldCPP, NeuralWatt) have no catalog.
+Providers on the merge (union): **Z.AI**, **xAI**, **DeepSeek**, **OpenCode Go**, **OpenCode Zen**. **OpenAI** uses the same live-first model but **backfill-only** (no union) via `backfillLiveFromCatalog`, because discoverOpenAI is the fallback for unknown/custom hosts and must not attach catalog-only gpt-5.x models to them. Providers with a *pricing-only* catalog — **Anthropic**, **Google AI Studio**, **Cohere** — keep their own discoverers: the live API is already the rich model-list source and the catalog only backfills pricing, so there is nothing to union. Pure-live providers (NanoGPT, OpenRouter, Ollama, LM Studio, KoboldCPP, NeuralWatt) have no catalog.
 
 ### Provider Type Detection
 
@@ -149,7 +149,7 @@ The `DetectProviderType` function in `internal/provider/discovery.go` uses exact
 
 **Source files:** `discovery_openai.go`, `openai_catalog.go`, `catalog_merge.go`
 
-**Method:** Calls `GET /v1/models`, converts the listing to clean stubs (id + owner), and merges them with the built-in `openaiCatalog` via [`mergeLiveAndCatalog`](#live--catalog-merge). The catalog (the gpt-5.x family) backfills full metadata for the models it covers; the ~110 uncatalogued models (gpt-4o, the o-series, etc.) are enriched by models.dev instead of the old fabricated empty entry.
+**Method:** Calls `GET /v1/models`, converts the listing to clean stubs (id + owner), and **backfills** matching models from the built-in `openaiCatalog` (the gpt-5.x family) via `backfillLiveFromCatalog` — *not* a union. discoverOpenAI is also the fallback for unknown/custom hosts, so the catalog must never add catalog-only models (that would attach phantom gpt-5.x models to a custom OpenAI-compatible provider); for real OpenAI the catalog is a subset of the live listing anyway. The ~110 uncatalogued models (gpt-4o, the o-series, etc.) are enriched by models.dev instead of the old fabricated empty entry.
 
 - Models covered by the catalog receive full metadata: display name, description, context length, max output tokens, modality, input/output modalities, streaming/reasoning/tool-calling/structured-output/vision flags, pricing (including cache-hit pricing).
 - Models **not** in the catalog pass through as clean stubs (`Streaming: true`, empty modalities) for models.dev to fill.
