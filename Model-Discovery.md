@@ -119,7 +119,7 @@ Providers that expose a live model list **and** ship a built-in catalog are comb
 
 models.dev enrichment runs *after* the merge and fills anything still empty, so the final precedence per field is **live → catalog → models.dev → zero value**. If the live fetch fails entirely (network, auth, 403/429 quota), the discoverer falls back to the pure catalog so discovery never goes dark.
 
-Providers currently on the merge: **Z.AI**, **xAI**. Other providers are being migrated onto the same helper; until then they use the per-provider logic documented below.
+Providers on the merge: **Z.AI**, **xAI**, **OpenAI**, **DeepSeek**, **OpenCode Go**, **OpenCode Zen** (catalog = model list). Providers with a *pricing-only* catalog — **Anthropic**, **Google AI Studio**, **Cohere** — keep their own discoverers: the live API is already the rich model-list source and the catalog only backfills pricing, so there is nothing to union. Pure-live providers (NanoGPT, OpenRouter, Ollama, LM Studio, KoboldCPP, NeuralWatt) have no catalog.
 
 ### Provider Type Detection
 
@@ -147,12 +147,12 @@ The `DetectProviderType` function in `internal/provider/discovery.go` uses exact
 
 ### OpenAI
 
-**Source files:** `discovery_openai.go`, `openai_catalog.go`
+**Source files:** `discovery_openai.go`, `openai_catalog.go`, `catalog_merge.go`
 
-**Method:** Calls `GET /v1/models` to list available models, then enriches each model by looking it up in the built-in `openaiCatalog`. The catalog is a static Go slice of `OpenAIModelSpec` structs.
+**Method:** Calls `GET /v1/models`, converts the listing to clean stubs (id + owner), and merges them with the built-in `openaiCatalog` via [`mergeLiveAndCatalog`](#live--catalog-merge). The catalog (the gpt-5.x family) backfills full metadata for the models it covers; the ~110 uncatalogued models (gpt-4o, the o-series, etc.) are enriched by models.dev instead of the old fabricated empty entry.
 
-- Models found in the catalog receive full metadata: display name, description, context length, max output tokens, modality, input/output modalities, streaming/reasoning/tool-calling/structured-output/vision flags, pricing (including cache-hit pricing).
-- Models **not** found in the catalog get a minimal entry with `Streaming: true` only, no pricing, no context length, and empty modalities.
+- Models covered by the catalog receive full metadata: display name, description, context length, max output tokens, modality, input/output modalities, streaming/reasoning/tool-calling/structured-output/vision flags, pricing (including cache-hit pricing).
+- Models **not** in the catalog pass through as clean stubs (`Streaming: true`, empty modalities) for models.dev to fill.
 
 **Catalog fields provided:**
 
@@ -234,16 +234,16 @@ The `DetectProviderType` function in `internal/provider/discovery.go` uses exact
 
 ### DeepSeek
 
-**Source files:** `discovery_deepseek.go`, `deepseek_catalog.go`
+**Source files:** `discovery_deepseek.go`, `deepseek_catalog.go`, `catalog_merge.go`
 
-**Method:** Calls `GET /models` (OpenAI-compatible list endpoint) for the model IDs. Then looks up each model in the built-in `deepseekCatalog` for context length, max output, reasoning flag, and pricing. Models not in the catalog get default values (context length 128000, max output 8192, no reasoning, zero pricing).
+**Method:** Calls `GET /models` (OpenAI-compatible list endpoint), converts the listing to clean stubs, and merges them with the built-in `deepseekCatalog` via [`mergeLiveAndCatalog`](#live--catalog-merge). The catalog backfills context length, max output, reasoning flag, and pricing (cache-miss maps to the standard input price; cache-hit is carried separately). The former hardcoded 128k/8k default for uncatalogued models was dropped — an unknown model is now a clean stub filled by models.dev (DeepSeek models are 1M/384K, so the old default was stale).
 
 **Catalog provides:**
 
 | Field | Source |
 |-------|--------|
-| Context length | Catalog (default: 128000 for uncatalogued models) |
-| Max output tokens | Catalog (default: 8192 for uncatalogued models) |
+| Context length | Catalog |
+| Max output tokens | Catalog |
 | Reasoning | Catalog |
 | Input price (cache miss) | Catalog |
 | Input price (cache hit) | Catalog |
@@ -339,9 +339,9 @@ The `DetectProviderType` function in `internal/provider/discovery.go` uses exact
 
 ### OpenCode Go
 
-**Source files:** `discovery_opencode_go.go`, `opencode_go_catalog.go`, `opencode_catalog_types.go`
+**Source files:** `discovery_opencode_go.go`, `opencode_go_catalog.go`, `opencode_catalog_types.go`, `catalog_merge.go`
 
-**Method:** Calls `GET /models` (OpenAI-compatible list endpoint). Models found in the API are enriched from the built-in catalog. Models in the API but not in the catalog get minimal entries.
+**Method:** Calls `GET /models` (OpenAI-compatible list endpoint), converts the listing to clean stubs, and merges them with the built-in catalog via [`mergeLiveAndCatalog`](#live--catalog-merge) — catalog backfills the metadata below, and newer models the catalog doesn't cover yet surface from live + models.dev. A `404` (endpoint gone / over-quota historically) falls back to the full catalog; other non-200s abort the scan so a transient outage can't disable live-only models. (Quota overrun does not gate the listing — it still returns `200`.)
 
 **Catalog provides (full `OpenCodeModelSpec`):**
 
@@ -363,11 +363,11 @@ The `DetectProviderType` function in `internal/provider/discovery.go` uses exact
 
 ### OpenCode Zen
 
-**Source files:** `discovery_opencode_zen.go`, `opencode_zen_catalog.go`, `opencode_catalog_types.go`
+**Source files:** `discovery_opencode_zen.go`, `opencode_zen_catalog.go`, `opencode_catalog_types.go`, `catalog_merge.go`
 
-**Method:** Same as OpenCode Go - calls `GET /models` and enriches from the catalog. Additionally, for **keyless providers** (no API key), only free models (zero pricing in catalog) are included; paid models are filtered out.
+**Method:** For **keyed** providers, same as OpenCode Go — `GET /models` merged with the catalog via [`mergeLiveAndCatalog`](#live--catalog-merge). For **keyless** providers (no API key), the merge is bypassed: only free (zero-priced) catalog models the live listing includes are returned, with no union, since a keyless caller must not be shown models it cannot reach.
 
-The catalog and model conversion logic is shared with OpenCode Go via `OpenCodeModelSpec` and `OpenCodeCatalogToModel`.
+The catalog and model conversion logic is shared with OpenCode Go via `OpenCodeModelSpec` and `OpenCodeCatalogToModel`. (OpenCode Zen rotates free models aggressively; stale delisted free/preview entries are pruned from the catalog rather than unioned in as dead models.)
 
 ### xAI (Grok)
 
@@ -966,16 +966,16 @@ The table below summarizes what each provider type supplies during model discove
 
 | Provider | Context Length | Pricing | Capabilities | Modalities | Source |
 |----------|---------------|---------|-------------|------------|--------|
-| OpenAI | Catalog | Catalog | Catalog | Catalog | Static catalog |
+| OpenAI | Catalog | Catalog | Catalog | Catalog | Live API + catalog (merge) |
 | Anthropic | API | Catalog | API | API | Live API + catalog |
-| DeepSeek | Catalog | Catalog | Catalog | Catalog | Static catalog |
+| DeepSeek | Catalog | Catalog | Catalog | Catalog | Live API + catalog (merge) |
 | Google AI Studio | API | Catalog | API | API | Live API + catalog |
 | xAI | Catalog | API | Catalog | API | Live API + catalog (merge) |
 | Cohere | API | Catalog | API | API | Live API + catalog |
 | NanoGPT | API | API | API | API | Live API |
 | Z.AI | Catalog | - | Catalog | Catalog | Live API + catalog (merge) |
-| OpenCode Go | Catalog | Catalog | Catalog | Catalog | Static catalog |
-| OpenCode Zen | Catalog | Catalog | Catalog | Catalog | Static catalog |
+| OpenCode Go | Catalog | Catalog | Catalog | Catalog | Live API + catalog (merge) |
+| OpenCode Zen | Catalog | Catalog | Catalog | Catalog | Live API + catalog (merge) |
 | Ollama | API | - | API | API | Live API |
 | Ollama Cloud | API | - | API | API | Live API |
 | LMStudio | API | - | API | API | Live API |
