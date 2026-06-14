@@ -109,6 +109,18 @@ In `discover-all` responses the same `diff` object appears per provider inside e
 
 Each provider type has its own discovery implementation in `internal/provider/discovery_*.go`. Provider type is auto-detected from the base URL hostname (and path, for OpenCode Go/Zen) via `DetectProviderType`. Unknown hosts default to OpenAI-compatible discovery.
 
+### Live + Catalog Merge
+
+Providers that expose a live model list **and** ship a built-in catalog are combined through a shared helper, `mergeLiveAndCatalog` (`internal/provider/catalog_merge.go`), instead of picking one source or the other. The merge has three rules:
+
+1. **Union of models.** The result is every model the live API returned **plus** every catalog model the API did not list. This surfaces models the provider keeps callable without advertising them in its listing endpoint (a freshly released GLM the listing hasn't caught up to, or older Grok models xAI keeps serving), and it means new models the provider adds are picked up automatically with no catalog edit.
+2. **Live wins per field.** For a model present in both sources the live value is authoritative. The catalog only fills fields the live result left empty, nil, or a known placeholder (a `display_name` equal to the `model_id`, or `"[]"` modalities). A stale catalog can therefore never mask fresh live data — at worst it supplies slightly outdated gap-fill.
+3. **Capabilities are OR-merged.** A capability flag is enabled in the result if either source reports it.
+
+models.dev enrichment runs *after* the merge and fills anything still empty, so the final precedence per field is **live → catalog → models.dev → zero value**. If the live fetch fails entirely (network, auth, 403/429 quota), the discoverer falls back to the pure catalog so discovery never goes dark.
+
+Providers currently on the merge: **Z.AI**, **xAI**. Other providers are being migrated onto the same helper; until then they use the per-provider logic documented below.
+
 ### Provider Type Detection
 
 The `DetectProviderType` function in `internal/provider/discovery.go` uses exact host matching and suffix matching:
@@ -287,11 +299,18 @@ The `DetectProviderType` function in `internal/provider/discovery.go` uses exact
 
 ### Z.AI (Zhipu)
 
-**Source files:** `discovery_zai.go`, `zai_catalog.go`
+**Source files:** `discovery_zai.go`, `zai_catalog.go`, `catalog_merge.go`
 
-**Method:** Discovery returns the built-in `zaiCatalog` directly without probing or testing individual models. All catalog models are marked as available.
+**Method:** Fetches the live OpenAI-compatible model list from `GET /models` on the coding-plan base URL, then merges it with the built-in `zaiCatalog` via [`mergeLiveAndCatalog`](#live--catalog-merge). The live listing supplies the authoritative model set and `owned_by`; the catalog backfills context length, max output, capability flags, and modality, and unions in catalog models the listing omits (a freshly released GLM, or the vision/turbo variants the coding plan serves but does not advertise). If the `/models` fetch fails, discovery falls back to the pure catalog.
 
-**Catalog provides:**
+**Live API provides:**
+
+| Field | Source |
+|-------|--------|
+| Model list | API (`GET /models`) |
+| Owned by | API (`owned_by`; `"z-ai"` normalized to `"zhipu"`) |
+
+**Catalog backfills (live wins where present):**
 
 | Field | Source |
 |-------|--------|
@@ -314,9 +333,8 @@ The `DetectProviderType` function in `internal/provider/discovery.go` uses exact
 
 | Field | Value |
 |-------|-------|
-| Streaming | Hardcoded `true` |
+| Streaming | Hardcoded `true` (catalog entries) |
 | Output modalities | Hardcoded `"[]"` |
-| Owned by | Hardcoded `"zhipu"` |
 | Pricing | None |
 
 ### OpenCode Go
@@ -353,39 +371,38 @@ The catalog and model conversion logic is shared with OpenCode Go via `OpenCodeM
 
 ### xAI (Grok)
 
-**Source files:** `discovery_xai.go`, `xai_catalog.go`, `xai_types.go`
+**Source files:** `discovery_xai.go`, `xai_catalog.go`, `xai_types.go`, `catalog_merge.go`
 
-**Method:** Three-tier discovery strategy:
+**Method:** Live-plus-catalog merge via [`mergeLiveAndCatalog`](#live--catalog-merge). The live model list is obtained with a tiered strategy, then merged with the catalog:
 
-1. **Funded accounts**: Calls `GET /language-models` - a proprietary endpoint that returns rich data including pricing (in cents per 100M tokens), input/output modalities, model versions, and aliases. Pricing is converted from cents/100M to USD/1M. Models are enriched with context windows and capabilities from the built-in catalog.
+1. **Funded accounts**: Calls `GET /language-models` — a proprietary endpoint that returns rich data including pricing (cents per 100M tokens, converted to USD/1M) and input/output modalities. These live fields are kept as-is.
 2. **No-access accounts (403/429)**: xAI returns 403 for unauthorized keys and 429 for accounts that have exhausted credits or reached spending limits. Discovery falls back to the pure static catalog in both cases.
-3. **Other failures**: Falls back to `GET /v1/models` (minimal OpenAI-compatible), then to catalog if that also fails.
+3. **Other failures / empty list**: Falls back to `GET /v1/models` (minimal OpenAI-compatible: id + owner).
 
-**API-provided fields (from `/language-models`):**
+The live result is then merged with the catalog. The catalog **backfills** the fields xAI's API does not report (context window, max output, reasoning flag, friendly display name) and **unions in** catalog grok models the listing endpoints don't advertise but that remain callable (verified: all catalog grok ids return 200). Live values always win — unlike the previous implementation, the catalog no longer overrides live data, and no placeholder description (`"xAI language model (vX)"`) or hardcoded `"text"` modality is fabricated, so a real catalog description/modality is never masked.
+
+**Live API provides (from `/language-models`):**
 
 | Field | Source |
 |-------|--------|
 | Input modalities | API (`input_modalities`) |
 | Output modalities | API (`output_modalities`) |
-| Input price | API (`prompt_text_token_price`) - converted from cents/100M to USD/1M |
-| Cache-hit price | API (`cached_prompt_text_token_price`) - converted |
-| Output price | API (`completion_text_token_price`) - converted |
+| Input price | API (`prompt_text_token_price`) — converted from cents/100M to USD/1M, set only when > 0 |
+| Cache-hit price | API (`cached_prompt_text_token_price`) — converted |
+| Output price | API (`completion_text_token_price`) — converted, set only when > 0 |
 | Owned by | API (`owned_by`) |
-| Version | API (`version`) |
-| Aliases | API (`aliases`) - stored in description |
+| Streaming / Tool calling / Structured output | Hardcoded `true` |
+| Vision | Derived from API input modalities (image present) |
 
-**Catalog-provided fields:**
+**Catalog backfills (live wins where present):**
 
 | Field | Source |
 |-------|--------|
-| Display name | Model ID (not `name` field) |
-| Description | Constructed as `"xAI language model (v%s)"` using version |
-| Context length | Catalog (131072 for all models) |
-| Max output tokens | Catalog (16384 for all models) |
-| Reasoning | Catalog (varies by model) |
-| Tool calling | Default `true` |
-| Structured output | Default `true` |
-| Vision | Derived from API input modalities (image present) |
+| Display name | Catalog (live emits the raw id as a placeholder) |
+| Description | Catalog |
+| Context length | Catalog (API does not report it) |
+| Max output tokens | Catalog (API does not report it) |
+| Reasoning | Catalog (OR-merged into live capabilities) |
 
 **Pricing conversion:** xAI reports prices in cents per 100 million tokens. Conversion: `$per_1M = cents_per_100M / 100`.
 
@@ -953,10 +970,10 @@ The table below summarizes what each provider type supplies during model discove
 | Anthropic | API | Catalog | API | API | Live API + catalog |
 | DeepSeek | Catalog | Catalog | Catalog | Catalog | Static catalog |
 | Google AI Studio | API | Catalog | API | API | Live API + catalog |
-| xAI | Catalog | API | Catalog | Catalog | Live API + catalog |
+| xAI | Catalog | API | Catalog | API | Live API + catalog (merge) |
 | Cohere | API | Catalog | API | API | Live API + catalog |
 | NanoGPT | API | API | API | API | Live API |
-| Z.AI | Catalog | - | Catalog | Catalog | Static catalog |
+| Z.AI | Catalog | - | Catalog | Catalog | Live API + catalog (merge) |
 | OpenCode Go | Catalog | Catalog | Catalog | Catalog | Static catalog |
 | OpenCode Zen | Catalog | Catalog | Catalog | Catalog | Static catalog |
 | Ollama | API | - | API | API | Live API |
