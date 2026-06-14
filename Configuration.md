@@ -46,7 +46,9 @@ Environment variables are read once at server startup and cannot be changed at r
 | `DATABASE_MAX_CONNS` | int | `25` | Maximum database connection pool size. Clamped to 1–1000. |
 | `DATABASE_MIN_CONNS` | int | `5` | Minimum database connection pool size. Clamped to 1–1000. Cannot exceed `DATABASE_MAX_CONNS`. |
 | `MODELSDEV_ENABLED` | bool | `true` | Enable loading models.dev catalogue at startup for model enrichment data. |
-| `DEBUG_LOG` | bool | `false` | Enable debug-level structured logging. Logs are written to stdout in JSON format. |
+| `DEBUG_LOG` | bool | `false` | Enable Debug-level structured logging for **all** scopes. Accepts `true`/`1`/`yes`. (Does not change the output format - see `LOG_FORMAT`.) |
+| `DEBUG_LOG_SCOPES` | string (comma-separated) | (empty) | Enable Debug logging for **only** the named scopes, when `DEBUG_LOG` is off - e.g. `failover,ratelimit`. The scope is the prefix before the first `:` in a log message (case-insensitive), matching the canonical sources in [Request Logging](Request-Logging#app-logs). Lets you debug one noisy area without flooding everything at high RPS. Ignored when `DEBUG_LOG=true`. The parsed scopes are echoed once at startup (`debuglog: per-scope debug enabled`). |
+| `LOG_FORMAT` | string | `text` | Output format for the **docker-logs (stdout)** surface. `text` (default): human-readable `TIME level=LEVEL source: message k=v …`. `json`: one JSON object per line (`time`, `level`, `source`, `msg`, plus each attr) for log collectors (Fluent Bit, Vector, Promtail, Datadog). The App Logs page (ring buffer + DB) is unaffected. No prompt content appears in either format. |
 
 ### Built-in Provider Hosts
 
@@ -264,6 +266,10 @@ When periodic backup is enabled, backups are classified into three tiers:
 
 When enabling periodic backup for the first time, a confirmation dialog shows which existing backups would be removed under the rotation scheme.
 
+##### How scheduling works
+
+A background scheduler (started about a minute after the server boots) drives periodic backups - there is no external cron job. While `backup_enabled` is `true`, each cycle it creates one backup with `pg_dump`, then immediately applies the son/father/grandfather rotation above (pruning any backup outside the retention tiers), and sleeps for `backup_interval` (default 24h, floored at 5 minutes) before repeating. `backup_enabled`, `backup_interval`, and the retention counts are re-read every cycle, so changes take effect without a restart. Each scheduled backup publishes a `backup.created` event, which surfaces as a success toast in the dashboard (when a session is connected) and as an App Logs entry. The manual **Download** / **Restore** buttons are separate, on-demand actions.
+
 #### Rate Limiting
 Backend settings: `rate_limit_enabled`, `rate_limit_rps`, `rate_limit_burst`, `rate_limit_ip_enabled`, `rate_limit_ip_rps`, `rate_limit_ip_burst`, `rate_limit_max_wait_ms`
 
@@ -453,6 +459,8 @@ DATABASE_MAX_CONNS=25
 DATABASE_MIN_CONNS=5
 MODELSDEV_ENABLED=true
 DEBUG_LOG=false
+# DEBUG_LOG_SCOPES=failover,ratelimit   # Debug for only these scopes (when DEBUG_LOG is off)
+# LOG_FORMAT=text                       # "json" for log collectors
 ```
 
 > **Notes:** `DISCOVERY_INTERVAL` appears in the template for historical reasons but is a **DB setting** - it is not read from the environment (set it via `PUT /api/settings` or the Settings UI). `ALLOW_EMBED` and the `WEBAUTHN_*` variables are not in the template but are read from the environment (see the tables above).
@@ -463,7 +471,7 @@ DEBUG_LOG=false
 
 | Category | Count | Runtime Changeable |
 |----------|-------|-------------------|
-| Environment Variables | 27 | No (restart required) |
+| Environment Variables | 29 | No (restart required) |
 | Database Settings | 25 | Yes (via API/UI) |
 | Frontend localStorage | 15 | Yes (client-side only) |
 

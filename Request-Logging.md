@@ -260,6 +260,26 @@ Shows the server's own application logs:
 
 ![App Logs](screenshots/applogs.png)
 
+#### Debug verbosity (`DEBUG_LOG` / `DEBUG_LOG_SCOPES`)
+
+By default the server logs at Info and above. To get the per-request Debug
+mechanics:
+
+- **`DEBUG_LOG=true`** turns Debug on for **every** scope. Thorough, but it floods
+  both stdout and this App Logs view at any real request rate.
+- **`DEBUG_LOG_SCOPES=failover,ratelimit`** turns Debug on for **only** the named
+  scopes - far more usable in production. It is ignored when `DEBUG_LOG=true`.
+
+A scope is the source prefix before the first `:` in a log line (matched
+case-insensitively). The canonical scopes are:
+
+`proxy`, `resolve`, `discovery`, `failover`, `provider`, `settings`, `backup`,
+`webauthn`, `stats`, `system`, `db`, `admin`, `applogs`, `events`, `ratelimit`,
+`keycache`, `docker`, `auth`, `model`, `virtual-keys`, `version`, `api`.
+
+Both variables are startup-only (env vars, set via `.env` / compose). See
+[[Configuration]] for the full table.
+
 #### App Logs Schema
 
 | Column | Type | Description |
