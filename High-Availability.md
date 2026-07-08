@@ -197,7 +197,7 @@ Front Desk's admin login also accepts **OpenID Connect single sign-on** as a thi
 This is Front Desk's *own* login — independent of each member's admin login and of the main gateway's SSO — and lives in Front Desk's SQLite, the client secret encrypted at rest with `FRONTDESK_MASTER_KEY`. Local login (token / passkey / TOTP) never goes away, so a misconfigured or unreachable provider cannot lock you out.
 
 <p align="center"><a href="screenshots/frontdesk_settings_oidc.png"><img src="screenshots/frontdesk_settings_oidc.png" width="720" alt="Front Desk Settings — Single sign-on (OIDC)"></a></p>
----
+
 
 ## Replicating Config Across the Fleet
 
