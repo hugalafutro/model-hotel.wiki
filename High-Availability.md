@@ -190,6 +190,13 @@ Two things are worth understanding about authentication in an HA deployment:
 
 [![Front Desk Settings — Security (passkeys + TOTP)](screenshots/frontdesk_settings_security.png)](screenshots/frontdesk_settings_security.png)
 
+### Single Sign-On (OIDC)
+
+Front Desk's admin login also accepts **OpenID Connect single sign-on** as a third path alongside the token, passkey, and TOTP — useful when you already operate an OIDC provider (Authentik, Authelia, Keycloak, Pocket ID, Okta, Google, …) for the rest of your infra. Configure it under **Settings → Single sign-on (OIDC)**: paste the issuer URL, client ID, and client secret from an app you register with your provider, point the provider's redirect URI at `<Front Desk public origin>/api/auth/oidc/callback`, and list the verified emails allowed to sign in. A **Sign in with SSO** button then appears on the Front Desk login screen.
+
+This is Front Desk's *own* login — independent of each member's admin login and of the main gateway's SSO — and lives in Front Desk's SQLite, the client secret encrypted at rest with `FRONTDESK_MASTER_KEY`. Local login (token / passkey / TOTP) never goes away, so a misconfigured or unreachable provider cannot lock you out.
+
+<p align="center"><a href="screenshots/frontdesk_settings_oidc.png"><img src="screenshots/frontdesk_settings_oidc.png" width="720" alt="Front Desk Settings — Single sign-on (OIDC)"></a></p>
 ---
 
 ## Replicating Config Across the Fleet
