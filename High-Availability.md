@@ -10,8 +10,6 @@ with the last config it fetched; only membership changes pause until it returns.
 
 <p align="center"><a href="screenshots/frontdesk_members.png"><img src="screenshots/frontdesk_members.png" width="800" alt="Front Desk Members tab with two healthy members"></a></p>
 
----
-
 ## Table of Contents
 
 1. [Architecture Overview](#architecture-overview)
