@@ -1,2 +1,2 @@
 ---
-_Last synced from [`hugalafutro/model-hotel@75136a6`](https://github.com/hugalafutro/model-hotel/commit/75136a6e76320cb4c1f5c9110628ba7006f09cbb) on 2026-09-29 17:39 UTC. Edit these pages under [`wiki/`](https://github.com/hugalafutro/model-hotel/tree/master/wiki) (and images under `docs/screenshots/`) in the main repo, not here._
+_Last synced from [`hugalafutro/model-hotel@b9c9805`](https://github.com/hugalafutro/model-hotel/commit/b9c9805278289b15c31c0e5a3fbdfef19692890e) on 2026-09-29 22:10 UTC. Edit these pages under [`wiki/`](https://github.com/hugalafutro/model-hotel/tree/master/wiki) (and images under `docs/screenshots/`) in the main repo, not here._
